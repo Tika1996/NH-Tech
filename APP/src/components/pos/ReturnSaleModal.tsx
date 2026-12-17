@@ -79,7 +79,7 @@ export function ReturnSaleModal({ isOpen, onClose, transaction, onProcessReturn 
   };
 
   return (
-    <div className="return-modal-overlay" onClick={onClose}>
+    <div className="return-modal-overlay">
       <div className="return-modal-container" onClick={(e) => e.stopPropagation()}>
         {/* Header */}
         <div className="return-header">

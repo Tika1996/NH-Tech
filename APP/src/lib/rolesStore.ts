@@ -8,8 +8,8 @@ import {
   EMPTY_PERMISSIONS,
   FULL_ADMIN_PERMISSIONS,
 } from '../types/permissions';
-import { db } from './firebaseInit';
-import { collection, doc, getDocs, setDoc, deleteDoc, onSnapshot } from 'firebase/firestore';
+import { db, isFirebaseConfigured } from './firebaseInit';
+import { collection, doc, setDoc, deleteDoc, onSnapshot } from 'firebase/firestore';
 import { BRAND } from './brand';
 
 const ROLES_STORAGE_KEY = `${BRAND.storagePrefix}_custom_roles_v1`;
@@ -22,6 +22,20 @@ let cachedUserPermissions: Record<string, UserPermissions> = {};
 // Listeners
 type RolesListener = (roles: CustomRole[]) => void;
 const rolesListeners: Set<RolesListener> = new Set();
+const permissionChangeListeners: Set<() => void> = new Set();
+
+function notifyPermissionListeners() {
+  permissionChangeListeners.forEach(fn => {
+    try { fn(); } catch { /* ignore */ }
+  });
+}
+
+export function subscribePermissionsChange(listener: () => void): () => void {
+  permissionChangeListeners.add(listener);
+  return () => {
+    permissionChangeListeners.delete(listener);
+  };
+}
 
 // Load initial stored roles
 function loadStoredRoles(): CustomRole[] {
@@ -54,6 +68,7 @@ function saveRolesLocally(roles: CustomRole[]) {
     localStorage.setItem(ROLES_STORAGE_KEY, JSON.stringify(roles));
   } catch { /* ignore */ }
   rolesListeners.forEach(fn => fn(roles));
+  notifyPermissionListeners();
 }
 
 // Save user permissions to localStorage
@@ -62,12 +77,42 @@ function saveUserPermissionsLocally(data: Record<string, UserPermissions>) {
   try {
     localStorage.setItem(USER_PERMISSIONS_STORAGE_KEY, JSON.stringify(data));
   } catch { /* ignore */ }
+  notifyPermissionListeners();
 }
 
-// Sync roles with Firebase Firestore if online
+let _userPermUnsub: (() => void) | null = null;
+let _userPermSubscriberCount = 0;
+
+function ensureUserPermissionsSynced() {
+  if (!isFirebaseConfigured() || _userPermUnsub) return;
+  try {
+    const colRef = collection(db, 'user_permissions');
+    _userPermUnsub = onSnapshot(colRef, (snapshot) => {
+      const merged: Record<string, UserPermissions> = { ...cachedUserPermissions };
+      snapshot.docs.forEach(d => {
+        const data = d.data() as any;
+        if (data?.permissions) {
+          merged[d.id] = data.permissions;
+        }
+      });
+      saveUserPermissionsLocally(merged);
+    }, () => { /* offline silent fallback */ });
+  } catch { /* ignore */ }
+}
+
+// Sync roles & user_permissions with Firebase Firestore if online
 export function subscribeRoles(callback: RolesListener): () => void {
   rolesListeners.add(callback);
   callback(cachedRoles);
+  _userPermSubscriberCount++;
+  ensureUserPermissionsSynced();
+
+  if (!isFirebaseConfigured()) {
+    return () => {
+      rolesListeners.delete(callback);
+      _userPermSubscriberCount = Math.max(0, _userPermSubscriberCount - 1);
+    };
+  }
 
   try {
     const colRef = collection(db, 'roles');
@@ -85,9 +130,17 @@ export function subscribeRoles(callback: RolesListener): () => void {
     return () => {
       rolesListeners.delete(callback);
       unsub();
+      _userPermSubscriberCount = Math.max(0, _userPermSubscriberCount - 1);
+      if (_userPermSubscriberCount === 0 && _userPermUnsub) {
+        _userPermUnsub();
+        _userPermUnsub = null;
+      }
     };
   } catch {
-    return () => { rolesListeners.delete(callback); };
+    return () => {
+      rolesListeners.delete(callback);
+      _userPermSubscriberCount = Math.max(0, _userPermSubscriberCount - 1);
+    };
   }
 }
 

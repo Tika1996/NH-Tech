@@ -13,6 +13,7 @@ import {
     collection,
     doc,
     getDocs,
+    getDocsFromServer,
     getDoc,
     addDoc,
     setDoc,
@@ -130,7 +131,7 @@ export const createStaffAccount = async (
     const createLocalAccount = async () => {
         try {
             const { createOfflineUser } = await import('./offlineAuth');
-            const offlineUser = createOfflineUser(email, password, {
+            const offlineUser = await createOfflineUser(email, password, {
                 name: staffData.name,
                 role: staffData.role,
                 phone: staffData.phone
@@ -218,7 +219,7 @@ export const createStaffAccount = async (
         // ★ Also save offline credentials so password is available for future email updates and offline login
         try {
             const { saveOfflineCredentials } = await import('./offlineAuth');
-            saveOfflineCredentials({
+            await saveOfflineCredentials({
                 uid: newUserId,
                 email: email,
                 displayName: staffData.name,
@@ -369,7 +370,7 @@ export const createStaffAccount = async (
 // HELPERS FIRESTORE
 // ============================================================
 
-const convertTimestamps = <T extends DocumentData>(data: T): T => {
+export const convertTimestamps = <T extends DocumentData>(data: T): T => {
     const converted = { ...data } as Record<string, unknown>;
     for (const key in converted) {
         const value = converted[key];
@@ -591,9 +592,105 @@ const sanitizeData = (data: any): any => {
 // OPÉRATIONS CRUD GÉNÉRIQUES
 // ============================================================
 
+const lastFirestoreErrors = new Map<string, { code: string; message: string; at: number }>();
+
+export const getLastFirestoreError = (collectionName: string) => {
+    return lastFirestoreErrors.get(collectionName) || null;
+};
+
+let _authReadyPromise: Promise<User | null> | null = null;
+
+export const ensureFirestoreAuthReady = async (): Promise<User | null> => {
+    if (!isFirebaseConfigured()) return null;
+    if (auth.currentUser) return auth.currentUser;
+    if (_authReadyPromise) return _authReadyPromise;
+
+    _authReadyPromise = (async () => {
+        try {
+            if (typeof auth.authStateReady === 'function') {
+                await Promise.race([
+                    auth.authStateReady(),
+                    new Promise<void>((resolve) => setTimeout(resolve, 4000))
+                ]);
+            }
+        } catch {
+            // Ignore authStateReady failure and continue to silent fallback check
+        }
+
+        if (!auth.currentUser && isAppOnline()) {
+            try {
+                const storedStore = localStorage.getItem(`${BRAND.storagePrefix}-app-storage-v2`);
+                if (storedStore) {
+                    const parsed = JSON.parse(storedStore);
+                    const userEmail = parsed?.state?.currentUser?.email;
+                    if (userEmail) {
+                        const { getStoredPassword } = await import('./offlineAuth');
+                        const pass = getStoredPassword(userEmail);
+                        if (pass) {
+                            await signInWithEmailAndPassword(auth, userEmail, pass);
+                        }
+                    }
+                }
+            } catch (authErr) {
+                console.warn('[FIRESTORE_AUTH] Silent re-auth skipped:', authErr);
+            }
+        }
+
+        return auth.currentUser;
+    })();
+
+    try {
+        return await _authReadyPromise;
+    } finally {
+        _authReadyPromise = null;
+    }
+};
+
+export const syncCollectionToLocalCache = async <T extends { id?: string }>(
+    collectionName: string,
+    items: T[]
+): Promise<void> => {
+    try {
+        const { db: localDB } = await import('./db');
+        const table = localDB.table(collectionName);
+        if (!table) return;
+
+        const pendingIds = new Set<string>();
+        try {
+            const queueJson = localStorage.getItem(SYNC_QUEUE_KEY);
+            if (queueJson) {
+                const queue: QueuedOperation[] = JSON.parse(queueJson);
+                for (const op of queue) {
+                    if (op.collection === collectionName && op.docId) {
+                        pendingIds.add(op.docId);
+                    }
+                }
+            }
+        } catch { }
+
+        const cloudIds = new Set(items.map((item) => item?.id).filter((id): id is string => typeof id === 'string' && id.length > 0));
+
+        if (items.length > 0) {
+            await table.bulkPut(items as any[]);
+        }
+
+        const existingLocal = await table.toArray();
+        const staleIds = existingLocal
+            .map((row: any) => row?.id)
+            .filter((id: unknown): id is string => typeof id === 'string' && !cloudIds.has(id) && !pendingIds.has(id));
+
+        if (staleIds.length > 0) {
+            await table.bulkDelete(staleIds);
+        }
+    } catch (err) {
+        console.warn(`[SYNC] Failed to refresh local cache for ${collectionName}:`, err);
+    }
+};
+
 export const getAll = async <T>(
     collectionName: string,
-    constraints: QueryConstraint[] = []
+    constraints: QueryConstraint[] = [],
+    options?: { forceServer?: boolean }
 ): Promise<T[]> => {
     if (!isAppOnline() || firestoreTemporarilyDisabledUntilReload) {
         console.log(`[OFFLINE] Using local DB for ${collectionName}`);
@@ -608,17 +705,38 @@ export const getAll = async <T>(
     }
 
     try {
+        await ensureFirestoreAuthReady();
+
         const ref = collection(db, collectionName);
         const q = query(ref, ...constraints);
 
+        const fetchDocs = async () => {
+            if (options?.forceServer) {
+                try {
+                    return await getDocsFromServer(q);
+                } catch (serverErr: any) {
+                    if (serverErr?.code === 'unavailable') {
+                        return await getDocs(q);
+                    }
+                    throw serverErr;
+                }
+            }
+            return await getDocs(q);
+        };
+
         const snapshot = await Promise.race([
-            getDocs(q),
+            fetchDocs(),
             new Promise<never>((_, reject) => setTimeout(() => reject(new Error('FIRESTORE_TIMEOUT')), 8000))
         ]);
+        lastFirestoreErrors.delete(collectionName);
         let results = snapshot.docs.map(doc => ({
             id: doc.id,
             ...convertTimestamps(doc.data())
         })) as T[];
+
+        if (constraints.length === 0) {
+            syncCollectionToLocalCache(collectionName, results as Array<T & { id?: string }>).catch(() => {});
+        }
 
         try {
             const queueJson = localStorage.getItem(SYNC_QUEUE_KEY);
@@ -654,7 +772,16 @@ export const getAll = async <T>(
         if (isFirestoreInternalAssertionError(error)) {
             setFirestoreTemporarilyDisabled();
         }
-        if (error?.message !== 'FIRESTORE_TIMEOUT') {
+        lastFirestoreErrors.set(collectionName, {
+            code: error?.code || error?.message || 'unknown',
+            message: error?.message || 'Erreur Firestore',
+            at: Date.now()
+        });
+        if (error?.code === 'permission-denied') {
+            console.error(
+                `[FIRESTORE] Permission denied reading "${collectionName}" (authUid: ${auth.currentUser?.uid || 'none'}). Falling back to local DB.`
+            );
+        } else if (error?.message !== 'FIRESTORE_TIMEOUT') {
             console.error(`[FIRESTORE] Error getting ${collectionName}:`, error?.message || error);
         }
 
@@ -695,6 +822,7 @@ export const getById = async <T>(
     }
 
     try {
+        await ensureFirestoreAuthReady();
         const docRef = doc(db, collectionName, id);
         const docSnap = await Promise.race([
             getDoc(docRef),
@@ -772,6 +900,7 @@ export const create = async <T extends DocumentData>(
             throw new Error('OFFLINE_INSTANT_FAIL');
         }
 
+        await ensureFirestoreAuthReady();
         await setDoc(newDocRef, timestampedData);
 
         // Save to local Dexie database as well
@@ -853,6 +982,7 @@ export const update = async <T extends DocumentData>(
             throw new Error('OFFLINE_INSTANT_FAIL');
         }
 
+        await ensureFirestoreAuthReady();
         await updateDoc(docRef, updateData);
 
         // Save to local Dexie database as well
@@ -952,6 +1082,7 @@ export const set = async <T extends DocumentData>(
             throw new Error('OFFLINE_INSTANT_FAIL');
         }
 
+        await ensureFirestoreAuthReady();
         await setDoc(docRef, setData, { merge: true });
 
         // Save to local Dexie database as well
@@ -1003,6 +1134,7 @@ export const remove = async (
             throw new Error('OFFLINE_INSTANT_FAIL');
         }
 
+        await ensureFirestoreAuthReady();
         await Promise.race([
             deleteDoc(docRef),
             new Promise<never>((_, reject) => setTimeout(() => reject(new Error('FIRESTORE_TIMEOUT')), 5000))

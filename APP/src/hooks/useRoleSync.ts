@@ -1,17 +1,19 @@
 import { useEffect, useRef } from 'react';
 import { useAppStore } from '../store/appStore';
-import { staffCollection } from '../lib/firebase';
+import { staffCollection, signOut, type StaffDocument } from '../lib/firebase';
+import { subscribeRoles } from '../lib/rolesStore';
 
 /**
- * Hook to sync user role from Firestore in real-time
- * When admin changes a staff member's role, it updates immediately
+ * Hook to sync user role, active status, and RBAC roles from Firestore in real-time.
+ * When admin changes a staff member's role or suspends them, it applies immediately.
  */
 export function useRoleSync() {
-    const { currentUser, setCurrentUser, isAuthenticated } = useAppStore();
-    // Use a ref so the snapshot callback always sees the latest user
-    // without re-triggering the effect (which caused an infinite loop).
+    const { currentUser, setCurrentUser, logout, isAuthenticated } = useAppStore();
     const currentUserRef = useRef(currentUser);
-    currentUserRef.current = currentUser;
+
+    useEffect(() => {
+        currentUserRef.current = currentUser;
+    }, [currentUser]);
 
     useEffect(() => {
         if (!isAuthenticated || !currentUser?.id) {
@@ -20,19 +22,25 @@ export function useRoleSync() {
 
         console.log('[ROLE_SYNC] Setting up listener for staff ID:', currentUser.id);
 
-        // Subscribe to staff document changes
-        const unsubscribe = staffCollection.onSnapshot(currentUser.id, (staffDoc: any) => {
+        const unsubRoles = subscribeRoles(() => {});
+
+        const unsubscribe = staffCollection.onSnapshot(currentUser.id, (staffDoc: StaffDocument | null) => {
             if (!staffDoc) {
                 console.log('[ROLE_SYNC] Staff document not found');
                 return;
             }
 
+            if (staffDoc.isActive === false || staffDoc.isDeleted === true) {
+                console.warn('[ROLE_SYNC] Account deactivated/deleted — forcing sign out');
+                signOut().catch(() => {});
+                logout();
+                return;
+            }
+
             const cur = currentUserRef.current;
-            // Check if role has changed
-            if (staffDoc.role && cur && staffDoc.role !== cur.role) {
+            if (staffDoc.role && cur && (staffDoc.role !== cur.role || staffDoc.name !== cur.name)) {
                 console.log('[ROLE_SYNC] Role changed from', cur.role, 'to', staffDoc.role);
 
-                // Update current user with new role
                 setCurrentUser({
                     ...cur,
                     role: staffDoc.role,
@@ -46,9 +54,7 @@ export function useRoleSync() {
         return () => {
             console.log('[ROLE_SYNC] Cleaning up listener');
             unsubscribe();
+            unsubRoles();
         };
-        // Only re-subscribe when the user ID changes or auth state changes.
-        // Do NOT include currentUser.role — that caused an infinite loop.
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [currentUser?.id, isAuthenticated, setCurrentUser]);
+    }, [currentUser?.id, isAuthenticated, setCurrentUser, logout]);
 }

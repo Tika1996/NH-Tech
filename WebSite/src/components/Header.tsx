@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useLanguage, type Lang } from '../lib/i18n';
-import { Menu, X, Globe, Sun, Moon, ChevronDown, Calendar, Check, GraduationCap, Wrench, Search, ShoppingBag } from 'lucide-react';
+import { Menu, X, Globe, Sun, Moon, ChevronDown, Check, ShoppingBag } from 'lucide-react';
 import { ClientSpaceModal } from './ClientSpaceModal';
 import { useCart } from '../lib/CartContext';
 
@@ -127,7 +127,7 @@ function WebLanguageDropdown({ lang, setLang }: { lang: Lang; setLang: (l: Lang)
 }
 
 export default function Header({ scrolled }: HeaderProps) {
-  const { t, lang, setLang } = useLanguage();
+  const { lang, setLang } = useLanguage();
   const { totalItemsCount, openCart } = useCart();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [studentSpaceOpen, setStudentSpaceOpen] = useState(false);
@@ -157,15 +157,15 @@ export default function Header({ scrolled }: HeaderProps) {
     setTheme(prev => (prev === 'light' ? 'dark' : 'light'));
   };
 
-  const [trackingTab, setTrackingTab] = useState<'sav' | 'delivery'>('sav');
+  const [trackingTab, setTrackingTab] = useState<'repair' | 'delivery'>('repair');
 
   const links = [
-    { to: '/', label: lang === 'ar' ? 'الرئيسية' : 'Accueil' },
-    { to: '/vente-laptops', label: lang === 'ar' ? 'لابتوبات' : 'Laptops' },
-    { to: '/vente-pieces', label: lang === 'ar' ? 'قطع غيار' : 'Pièces' },
-    { to: '#', label: lang === 'ar' ? 'تتبع الشحنة' : 'Suivi Livraison', onClick: () => { setTrackingTab('delivery'); setStudentSpaceOpen(true); } },
-    { to: '/about', label: lang === 'ar' ? 'عن المحل' : 'À propos' },
-    { to: '/contact', label: lang === 'ar' ? 'اتصل بنا' : 'Contact' },
+    { to: '/', label: lang === 'ar' ? 'الرئيسية' : lang === 'en' ? 'Home' : 'Accueil' },
+    { to: '/vente-laptops', label: lang === 'ar' ? 'لابتوبات' : lang === 'en' ? 'Laptops' : 'Laptops' },
+    { to: '/vente-pieces', label: lang === 'ar' ? 'قطع غيار' : lang === 'en' ? 'Parts' : 'Pièces' },
+    { to: '#', label: lang === 'ar' ? 'تتبع الشحنة' : lang === 'en' ? 'Order Tracking' : 'Suivi Livraison', onClick: () => { setTrackingTab('delivery'); setStudentSpaceOpen(true); } },
+    { to: '/about', label: lang === 'ar' ? 'عن المحل' : lang === 'en' ? 'About' : 'À propos' },
+    { to: '/contact', label: lang === 'ar' ? 'اتصل بنا' : lang === 'en' ? 'Contact' : 'Contact' },
   ];
 
   return (
@@ -305,7 +305,11 @@ export default function Header({ scrolled }: HeaderProps) {
         </div>
       </header>
 
-      <ClientSpaceModal isOpen={studentSpaceOpen} onClose={() => setStudentSpaceOpen(false)} />
+      <ClientSpaceModal
+        isOpen={studentSpaceOpen}
+        onClose={() => setStudentSpaceOpen(false)}
+        initialTab={trackingTab}
+      />
     </>
   );
 }

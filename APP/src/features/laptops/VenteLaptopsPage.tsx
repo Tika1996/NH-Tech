@@ -1,7 +1,6 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import { useAppStore } from '../../store/appStore';
 import { exportToExcel } from '../../lib/excelExport';
-import { locationsCollection } from '../../lib/firebase';
 import { generateNextId } from '../../lib/idGenerator';
 import { useToast } from '../../components/ui/Toast';
 import {
@@ -83,6 +82,15 @@ export interface LaptopItem {
 }
 
 import { getAll, set, update, remove } from '../../lib/firebaseOps';
+import { syncPublicLaptop, deletePublicLaptop } from '../../lib/publicSync';
+import { ensureSupplierPartner } from '../../lib/customersStore';
+import {
+  recordPartnerEntry,
+  createDefaultStockPurchaseForm,
+  computeStockPurchaseAmounts,
+  type StockPurchaseFormValue,
+} from '../../lib/partnerLedgerStore';
+import { StockPurchaseSection } from '../../components/stock/StockPurchaseSection';
 
 const INITIAL_LAPTOPS: LaptopItem[] = [];
 const INITIAL_POS_TRANSACTIONS: PosSaleTransaction[] = [];
@@ -170,6 +178,13 @@ export function VenteLaptopsPage() {
   // Bulk .txt Spec Import State
   const [showBulkImportModal, setShowBulkImportModal] = useState(false);
   const [bulkImportItems, setBulkImportItems] = useState<ParsedLaptopSpecs[]>([]);
+
+  // Stock Purchase & Quick Restock State
+  const [stockPurchase, setStockPurchase] = useState<StockPurchaseFormValue>(() => createDefaultStockPurchaseForm(true));
+  const [restockTarget, setRestockTarget] = useState<LaptopItem | null>(null);
+  const [restockQty, setRestockQty] = useState<number>(1);
+  const [restockUnitCost, setRestockUnitCost] = useState<number>(0);
+  const [restockPurchase, setRestockPurchase] = useState<StockPurchaseFormValue>(() => createDefaultStockPurchaseForm(true));
 
   const [formData, setFormData] = useState({
     name: { fr: '', ar: '' },
@@ -386,6 +401,7 @@ export function VenteLaptopsPage() {
         const newStock = Math.max(0, laptop.stock - cartItem.quantity);
         const updatedLap = { ...laptop, stock: newStock };
         set<LaptopItem>('laptops', laptop.id, updatedLap).catch(err => console.warn('Stock persist error:', err));
+        syncPublicLaptop(updatedLap);
         return updatedLap;
       }
       return laptop;
@@ -413,6 +429,7 @@ export function VenteLaptopsPage() {
         const restoredStock = laptop.stock + ret.quantity;
         const updatedLap = { ...laptop, stock: restoredStock };
         set<LaptopItem>('laptops', laptop.id, updatedLap).catch(err => console.warn('Return stock persist error:', err));
+        syncPublicLaptop(updatedLap);
         return updatedLap;
       }
       return laptop;
@@ -452,6 +469,7 @@ export function VenteLaptopsPage() {
 
   const handleOpenEdit = (laptop: LaptopItem) => {
     setEditingLaptop(laptop);
+    setStockPurchase(createDefaultStockPurchaseForm(true));
     setFormData({
       name: { ...laptop.name },
       brand: laptop.brand,
@@ -484,19 +502,118 @@ export function VenteLaptopsPage() {
       galleryImages: parsedGallery
     };
 
+    const addedQty = editingLaptop
+      ? Math.max(0, Number(formData.stock || 0) - Number(editingLaptop.stock || 0))
+      : Math.max(0, Number(formData.stock || 0));
+
+    let savedId = '';
     if (editingLaptop) {
       const updated = { ...editingLaptop, ...payload };
+      savedId = editingLaptop.id;
       setLaptops(laptops.map(l => l.id === editingLaptop.id ? updated : l));
       set<LaptopItem>('laptops', editingLaptop.id, updated).catch(err => console.warn('Laptop update notice:', err));
+      syncPublicLaptop(updated);
       showToast('Laptop mis à jour avec succès', 'success');
     } else {
       const newId = generateNextId(laptops, 'LAP', false, 4);
+      savedId = newId;
       const newLaptop = { id: newId, ...payload };
       setLaptops([newLaptop, ...laptops]);
       set<LaptopItem>('laptops', newId, newLaptop).catch(err => console.warn('Laptop create notice:', err));
+      syncPublicLaptop(newLaptop);
       showToast('Nouveau laptop ajouté au stock', 'success');
     }
+
+    if (addedQty > 0 && stockPurchase.enabled && stockPurchase.supplierName.trim()) {
+      const partner = ensureSupplierPartner({
+        name: stockPurchase.supplierName,
+        phone: stockPurchase.supplierPhone,
+      });
+      const unitCost = Number(formData.purchasePrice || 0);
+      const { totalAmount, paidAmount, remainingAmount, paymentStatus } = computeStockPurchaseAmounts(
+        stockPurchase,
+        addedQty,
+        unitCost
+      );
+      recordPartnerEntry({
+        partnerId: partner.id,
+        partnerName: partner.name,
+        partnerPhone: partner.phone,
+        entryType: 'stock_purchase',
+        productId: savedId,
+        productName: formData.name.fr,
+        productType: 'laptop',
+        quantity: addedQty,
+        unitCost,
+        totalAmount,
+        paidAmount,
+        remainingAmount,
+        paymentStatus,
+        paymentMethod: stockPurchase.paymentMethod,
+        notes: stockPurchase.notes,
+      });
+    }
+
     setShowAddModal(false);
+  };
+
+  const handleOpenRestock = (laptop: LaptopItem) => {
+    setRestockTarget(laptop);
+    setRestockQty(1);
+    setRestockUnitCost(laptop.purchasePrice || Math.round(laptop.price * 0.82));
+    setRestockPurchase(createDefaultStockPurchaseForm(true));
+  };
+
+  const handleConfirmRestock = () => {
+    if (!restockTarget || restockQty <= 0) return;
+
+    const nextStock = (restockTarget.stock || 0) + restockQty;
+    const updatedLap: LaptopItem = {
+      ...restockTarget,
+      stock: nextStock,
+      purchasePrice: restockUnitCost > 0 ? restockUnitCost : restockTarget.purchasePrice,
+    };
+
+    setLaptops(prev => prev.map(l => (l.id === restockTarget.id ? updatedLap : l)));
+    set<LaptopItem>('laptops', restockTarget.id, updatedLap).catch(err => console.warn('Restock persist error:', err));
+    syncPublicLaptop(updatedLap);
+
+    if (restockPurchase.enabled && restockPurchase.supplierName.trim()) {
+      const partner = ensureSupplierPartner({
+        name: restockPurchase.supplierName,
+        phone: restockPurchase.supplierPhone,
+      });
+      const { totalAmount, paidAmount, remainingAmount, paymentStatus } = computeStockPurchaseAmounts(
+        restockPurchase,
+        restockQty,
+        restockUnitCost
+      );
+      recordPartnerEntry({
+        partnerId: partner.id,
+        partnerName: partner.name,
+        partnerPhone: partner.phone,
+        entryType: 'stock_purchase',
+        productId: restockTarget.id,
+        productName: restockTarget.name.fr,
+        productType: 'laptop',
+        quantity: restockQty,
+        unitCost: restockUnitCost,
+        totalAmount,
+        paidAmount,
+        remainingAmount,
+        paymentStatus,
+        paymentMethod: restockPurchase.paymentMethod,
+        notes: restockPurchase.notes,
+      });
+    }
+
+    showToast(
+      isAr
+        ? `تمت إضافة +${restockQty} إلى مخزون ${restockTarget.name.fr}`
+        : `+${restockQty} ajouté(s) au stock de ${restockTarget.name.fr} !`,
+      'success'
+    );
+    setRestockTarget(null);
   };
 
   const handleDeleteLaptop = (laptop: LaptopItem) => {
@@ -506,6 +623,7 @@ export function VenteLaptopsPage() {
     if (!window.confirm(confirmMsg)) return;
 
     setLaptops(prev => prev.filter(l => l.id !== laptop.id));
+    deletePublicLaptop(laptop.id);
     remove('laptops', laptop.id)
       .then(() => showToast(isAr ? 'تم حذف المنتج' : 'Laptop supprimé avec succès', 'success'))
       .catch(err => {
@@ -598,7 +716,7 @@ export function VenteLaptopsPage() {
           )}
           {canCreate && (
             <>
-              <label className="btn btn-secondary" style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', cursor: 'pointer', background: 'rgba(0, 87, 255, 0.08)', color: 'var(--color-primary, #0057FF)', border: '1px solid var(--color-primary, #0057FF)' }}>
+              <label className="btn btn-soft-primary">
                 <FileText size={16} />
                 <span>{t('Importer Fiches (.txt)', 'استيراد بطاقات (.txt)', 'Import Specs (.txt)')}</span>
                 <input
@@ -609,7 +727,7 @@ export function VenteLaptopsPage() {
                   onChange={handleBulkTxtFilesUpload}
                 />
               </label>
-              <button className="btn btn-primary add-btn" type="button" onClick={() => { setEditingLaptop(null); setFormData({ name: { fr: '', ar: '' }, brand: '', category: '' as any, purchasePrice: 0, price: 0, stock: 1, minStockAlert: 1, specs: { cpu: '', ram: '', ssd: '', gpu: '', screen: '' }, condition: 'Neuf' as const, warrantyMonths: 12, image: '', galleryImages: [], galleryImagesText: '', videoUrl: '', publishedOnWebsite: true }); setShowAddModal(true); }}>
+              <button className="btn btn-primary add-btn" type="button" onClick={() => { setEditingLaptop(null); setStockPurchase(createDefaultStockPurchaseForm(true)); setFormData({ name: { fr: '', ar: '' }, brand: '', category: '' as any, purchasePrice: 0, price: 0, stock: 1, minStockAlert: 1, specs: { cpu: '', ram: '', ssd: '', gpu: '', screen: '' }, condition: 'Neuf' as const, warrantyMonths: 12, image: '', galleryImages: [], galleryImagesText: '', videoUrl: '', publishedOnWebsite: true }); setShowAddModal(true); }}>
                 <Plus size={18} />
                 <span>{t('Ajouter au stock', 'إضافة للمخزون', 'Add to Stock')}</span>
               </button>
@@ -745,8 +863,10 @@ export function VenteLaptopsPage() {
                         onClick={() => {
                           if (!canEdit) return;
                           const newValue = !laptop.publishedOnWebsite;
-                          setLaptops(prev => prev.map(l => l.id === laptop.id ? { ...l, publishedOnWebsite: newValue } : l));
+                          const updatedLap = { ...laptop, publishedOnWebsite: newValue };
+                          setLaptops(prev => prev.map(l => l.id === laptop.id ? updatedLap : l));
                           update('laptops', laptop.id, { publishedOnWebsite: newValue }).catch(err => console.warn('Web toggle save:', err));
+                          syncPublicLaptop(updatedLap);
                           showToast(laptop.publishedOnWebsite ? `${laptop.name.fr} ${t('masqué du site web', 'مخفي من الموقع', 'hidden from website')}` : `${laptop.name.fr} ${t('publié sur le site web', 'منشور على الموقع', 'published on website')}`, laptop.publishedOnWebsite ? 'info' : 'success');
                         }}
                       >
@@ -809,6 +929,19 @@ export function VenteLaptopsPage() {
                           <Link2 size={14} />
                           <span>{t('Lien Web', 'نسخ الرابط', 'Web Link')}</span>
                         </button>
+
+                        {canEdit && (
+                          <button
+                            type="button"
+                            className="btn-card-action btn-edit"
+                            onClick={() => handleOpenRestock(laptop)}
+                            title={t('Ajouter du stock', 'إضافة للمخزون', 'Add stock')}
+                            style={{ color: '#10b981', borderColor: 'rgba(16, 185, 129, 0.3)' }}
+                          >
+                            <Plus size={14} />
+                            <span>{t('+ Stock', '+ مخزون', '+ Stock')}</span>
+                          </button>
+                        )}
 
                         {canEdit && (
                           <button
@@ -878,7 +1011,7 @@ export function VenteLaptopsPage() {
                     type="button"
                     className="btn btn-primary restock-btn"
                     style={{ marginTop: '12px', width: '100%', justifyContent: 'center' }}
-                    onClick={() => handleOpenEdit(laptop)}
+                    onClick={() => handleOpenRestock(laptop)}
                   >
                     <Plus size={16} />
                     <span>{t('Réapprovisionner Le Stock', 'إعادة تزويد المخزون', 'Restock Item')}</span>
@@ -939,7 +1072,7 @@ export function VenteLaptopsPage() {
 
       {/* Add/Edit Laptop Modal */}
       {showAddModal && (
-        <div className="modal-backdrop open" onClick={() => setShowAddModal(false)}>
+        <div className="modal-backdrop open">
           <div className="add-laptop-modal" onClick={e => e.stopPropagation()}>
             <div className="add-modal-header">
               <h3>{editingLaptop ? 'Modifier le laptop' : 'Ajouter un laptop au stock'}</h3>
@@ -1018,6 +1151,16 @@ export function VenteLaptopsPage() {
                 <input className="modal-input" type="number" value={formData.stock} onChange={e => setFormData(f => ({...f, stock: Number(e.target.value)}))} />
               </div>
 
+              {(!editingLaptop || Number(formData.stock || 0) > Number(editingLaptop.stock || 0)) && (
+                <StockPurchaseSection
+                  value={stockPurchase}
+                  onChange={setStockPurchase}
+                  quantity={editingLaptop ? Math.max(0, Number(formData.stock || 0) - Number(editingLaptop.stock || 0)) : Number(formData.stock || 0)}
+                  unitCost={Number(formData.purchasePrice || 0)}
+                  canViewFinancials={canViewFinancials}
+                />
+              )}
+
               <div className="form-section-title">Spécifications</div>
               <div className="form-row-2">
                 <div className="form-group">
@@ -1092,9 +1235,61 @@ export function VenteLaptopsPage() {
         </div>
       )}
 
+      {/* Quick Restock Modal (Origine & Paiement) */}
+      {restockTarget && (
+        <div className="modal-backdrop open">
+          <div className="add-laptop-modal" style={{ maxWidth: '600px' }} onClick={e => e.stopPropagation()}>
+            <div className="add-modal-header">
+              <h3>{isAr ? `تزويد المخزون — ${restockTarget.name.fr}` : `+ Stock : ${restockTarget.name.fr}`}</h3>
+              <button className="icon-btn-close" onClick={() => setRestockTarget(null)}><X size={20} /></button>
+            </div>
+            <div className="add-modal-body">
+              <div className="form-row-2">
+                <div className="form-group">
+                  <label>{isAr ? 'الكمية المضافة *' : 'Quantité ajoutée *'}</label>
+                  <input
+                    className="modal-input"
+                    type="number"
+                    min={1}
+                    value={restockQty}
+                    onChange={e => setRestockQty(Math.max(1, Number(e.target.value)))}
+                  />
+                </div>
+                <div className="form-group">
+                  <label>{isAr ? 'سعر الشراء للوحدة (DZD)' : "Prix d'achat unitaire (DZD)"}</label>
+                  <input
+                    className="modal-input"
+                    type={canViewFinancials ? 'number' : 'password'}
+                    disabled={!canViewFinancials}
+                    value={canViewFinancials ? (restockUnitCost || '') : '****'}
+                    onChange={e => canViewFinancials && setRestockUnitCost(Math.max(0, Number(e.target.value)))}
+                  />
+                </div>
+              </div>
+
+              <StockPurchaseSection
+                value={restockPurchase}
+                onChange={setRestockPurchase}
+                quantity={restockQty}
+                unitCost={restockUnitCost}
+                canViewFinancials={canViewFinancials}
+              />
+            </div>
+            <div className="add-modal-footer">
+              <button className="btn btn-ghost-modal" onClick={() => setRestockTarget(null)}>
+                {isAr ? 'إلغاء' : 'Annuler'}
+              </button>
+              <button className="btn btn-primary add-btn" onClick={handleConfirmRestock}>
+                {isAr ? 'تأكيد الإضافة للمخزون' : 'Valider l’ajout au stock'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Bulk Import .txt Modal */}
       {showBulkImportModal && (
-        <div className="modal-backdrop open" onClick={() => setShowBulkImportModal(false)}>
+        <div className="modal-backdrop open">
           <div className="add-laptop-modal" style={{ maxWidth: '850px' }} onClick={e => e.stopPropagation()}>
             <div className="add-modal-header">
               <h3>
@@ -1286,31 +1481,37 @@ export function VenteLaptopsPage() {
         }
 
         .export-btn {
-          display: flex;
+          display: inline-flex;
           align-items: center;
+          justify-content: center;
           gap: 8px;
-          padding: 10px 18px;
+          min-height: 42px;
+          padding: 0 18px;
           border-radius: 12px;
           background: var(--bg-elevated);
           border: 1px solid var(--border-secondary);
           color: var(--text-primary);
           font-weight: 600;
           font-size: 0.88rem;
+          box-sizing: border-box;
         }
 
         .store-sale-btn {
-          display: flex;
+          display: inline-flex;
           align-items: center;
+          justify-content: center;
           gap: 8px;
-          padding: 10px 20px;
+          min-height: 42px;
+          padding: 0 18px;
           border-radius: 12px;
           background: #10b981;
           color: #ffffff;
           font-weight: 600;
           font-size: 0.88rem;
-          border: none;
+          border: 1px solid transparent;
           box-shadow: 0 4px 14px rgba(16, 185, 129, 0.35);
           cursor: pointer;
+          box-sizing: border-box;
         }
 
         .cart-header-badge {
@@ -1324,16 +1525,20 @@ export function VenteLaptopsPage() {
         }
 
         .add-btn {
-          display: flex;
+          display: inline-flex;
           align-items: center;
+          justify-content: center;
           gap: 8px;
-          padding: 10px 20px;
+          min-height: 42px;
+          padding: 0 20px;
           border-radius: 12px;
-          background: #0055ff;
+          border: 1px solid transparent;
+          background: linear-gradient(135deg, #0057FF 0%, #0044CC 100%);
           color: #ffffff;
           font-weight: 600;
           font-size: 0.88rem;
-          box-shadow: 0 4px 14px rgba(0, 85, 255, 0.35);
+          box-shadow: 0 4px 14px rgba(0, 87, 255, 0.28);
+          box-sizing: border-box;
         }
 
         /* 4 KPI Grid */

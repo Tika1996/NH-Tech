@@ -2,15 +2,16 @@ import { useState } from 'react';
 import { useLanguage } from '../lib/i18n';
 import { useToast } from '../lib/ToastContext';
 import { MapPin, Phone, Mail, Clock, ArrowRight, Loader2, CheckCircle2, MessageSquare, ShieldCheck, Send, Navigation, Sparkles } from 'lucide-react';
-import { collection, addDoc, Timestamp } from 'firebase/firestore';
-import { db } from '../lib/firebase';
+import { submitContactMessage } from '../lib/firebase';
 
 import { CONTACT_INFO } from '../lib/contact';
 import { Wrench, Briefcase } from 'lucide-react';
 
 export default function ContactPage() {
-  const { lang, t } = useLanguage();
+  const { lang } = useLanguage();
   const isAr = lang === 'ar';
+  const isEn = lang === 'en';
+  const tr = (fr: string, ar: string, en: string) => (isAr ? ar : isEn ? en : fr);
   const { showToast } = useToast();
 
   const [submitting, setSubmitting] = useState(false);
@@ -26,27 +27,25 @@ export default function ContactPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.name.trim() || !form.phone.trim() || !form.message.trim()) {
-      showToast(isAr ? 'يرجى ملء جميع الحقول الإجبارية (*)' : 'Veuillez remplir tous les champs obligatoires (*)', 'error');
+      showToast(tr('Veuillez remplir tous les champs obligatoires (*)', 'يرجى ملء جميع الحقول الإجبارية (*)', 'Please fill in all required fields (*)'), 'error');
       return;
     }
 
     setSubmitting(true);
     try {
-      await addDoc(collection(db, 'contact_messages'), {
-        ...form,
-        status: 'unread',
-        createdAt: Timestamp.now(),
-        dateStr: new Date().toLocaleDateString('fr-FR'),
-        timeStr: new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }),
-      });
-
+      await submitContactMessage(form);
       setSuccess(true);
-      showToast(isAr ? 'تم إرسال رسالتك بنجاح إلى فريقنا!' : 'Votre message a été transmis avec succès à l\'équipe NH TECH !', 'success');
+      showToast(tr('Votre message a été transmis avec succès à l\'équipe NH TECH !', 'تم إرسال رسالتك بنجاح إلى فريقنا!', 'Your message has been sent successfully to the NH TECH team!'), 'success');
     } catch (err) {
-      console.warn('Contact message submission notice:', err);
-      // Fallback success if offline
-      setSuccess(true);
-      showToast(isAr ? 'تم تسجيل رسالتك بنجاح!' : 'Votre message a été enregistré avec succès !', 'success');
+      console.error('Contact message submission failed:', err);
+      showToast(
+        tr(
+          'Impossible d\'envoyer le message. Veuillez réessayer ou nous contacter directement via WhatsApp.',
+          'تعذر إرسال الرسالة. يرجى المحاولة مرة أخرى أو مراسلتنا مباشرة عبر واتساب.',
+          'Could not send message. Please try again or reach us directly on WhatsApp.'
+        ),
+        'error'
+      );
     } finally {
       setSubmitting(false);
     }
@@ -156,14 +155,16 @@ export default function ContactPage() {
           </div>
 
           <h1 style={{ fontSize: '2.4rem', fontWeight: 900, margin: '0 0 14px 0', letterSpacing: '-0.02em', color: 'var(--text-primary)' }}>
-            {isAr ? 'تواصل مع فريق ' : 'Contactez l\'équipe '}
+            {tr('Contactez l\'équipe ', 'تواصل مع فريق ', 'Contact the ')}
             <span className="gradient-text">NH TECH</span>
           </h1>
 
           <p style={{ fontSize: '1.05rem', color: 'var(--text-secondary)', lineHeight: 1.6, margin: 0 }}>
-            {isAr
-              ? 'هل لديك استفسار حول تجميعة حاسوب، قطعة غيار أو تتبع طلبية وصيانة؟ نحن هنا لمساعدتك والإجابة على كل أسئلتك.'
-              : 'Besoin d\'un conseil pour votre futur PC Gamer, d\'un devis sur-mesure ou d\'un suivi de réparation SAV ? Notre équipe est à votre disposition.'}
+            {tr(
+              'Besoin d\'un conseil pour votre futur PC Gamer, d\'un devis sur-mesure ou d\'un suivi de réparation SAV ? Notre équipe est à votre disposition.',
+              'هل لديك استفسار حول تجميعة حاسوب، قطعة غيار أو تتبع طلبية وصيانة؟ نحن هنا لمساعدتك والإجابة على كل أسئلتك.',
+              'Need advice on your next gaming PC, a custom quote, or repair tracking? Our team is here to help.'
+            )}
           </p>
         </div>
       </div>

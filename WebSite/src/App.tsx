@@ -1,17 +1,18 @@
 import { Routes, Route, useLocation } from 'react-router-dom';
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { useLanguage } from './lib/i18n';
 import Header from './components/Header';
 import Footer from './components/Footer';
 import HomePage from './pages/HomePage';
-import VentePiecesPage from './pages/VentePiecesPage';
-import VenteLaptopsPage from './pages/VenteLaptopsPage';
-import LaptopDetailPage from './pages/LaptopDetailPage';
-import PieceDetailPage from './pages/PieceDetailPage';
-import AboutPage from './pages/AboutPage';
-import ContactPage from './pages/ContactPage';
 import CartDrawer from './components/CartDrawer';
 import { ArrowUp, MessageCircle } from 'lucide-react';
+
+const VentePiecesPage = lazy(() => import('./pages/VentePiecesPage'));
+const VenteLaptopsPage = lazy(() => import('./pages/VenteLaptopsPage'));
+const LaptopDetailPage = lazy(() => import('./pages/LaptopDetailPage'));
+const PieceDetailPage = lazy(() => import('./pages/PieceDetailPage'));
+const AboutPage = lazy(() => import('./pages/AboutPage'));
+const ContactPage = lazy(() => import('./pages/ContactPage'));
 
 function ScrollToTopOnNavigate() {
   const { pathname } = useLocation();
@@ -34,7 +35,9 @@ export default function App() {
     return () => window.removeEventListener('scroll', handleScroll);
   }, []);
 
-  // Observe fade-in elements
+  const { pathname } = useLocation();
+
+  // Observe fade-in elements on mount and route changes
   useEffect(() => {
     const observer = new IntersectionObserver(
       (entries) => {
@@ -47,10 +50,15 @@ export default function App() {
       { threshold: 0.1 }
     );
 
-    document.querySelectorAll('.fade-in').forEach((el) => observer.observe(el));
+    const timer = setTimeout(() => {
+      document.querySelectorAll('.fade-in').forEach((el) => observer.observe(el));
+    }, 50);
 
-    return () => observer.disconnect();
-  }, []);
+    return () => {
+      clearTimeout(timer);
+      observer.disconnect();
+    };
+  }, [pathname]);
 
   const scrollToTop = () => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -62,18 +70,20 @@ export default function App() {
       <Header scrolled={scrolled} />
       
       <main>
-        <Routes>
-          <Route path="/" element={<HomePage />} />
-          <Route path="/vente-pieces" element={<VentePiecesPage />} />
-          <Route path="/vente-pieces/:id" element={<PieceDetailPage />} />
-          <Route path="/piece/:id" element={<PieceDetailPage />} />
-          <Route path="/vente-laptops" element={<VenteLaptopsPage />} />
-          <Route path="/vente-laptops/:id" element={<LaptopDetailPage />} />
-          <Route path="/laptop/:id" element={<LaptopDetailPage />} />
-          <Route path="/about" element={<AboutPage />} />
-          <Route path="/contact" element={<ContactPage />} />
-          <Route path="*" element={<HomePage />} />
-        </Routes>
+        <Suspense fallback={<div style={{ padding: '80px 20px', textAlign: 'center', color: 'var(--text-secondary)' }}>Chargement...</div>}>
+          <Routes>
+            <Route path="/" element={<HomePage />} />
+            <Route path="/vente-pieces" element={<VentePiecesPage />} />
+            <Route path="/vente-pieces/:id" element={<PieceDetailPage />} />
+            <Route path="/piece/:id" element={<PieceDetailPage />} />
+            <Route path="/vente-laptops" element={<VenteLaptopsPage />} />
+            <Route path="/vente-laptops/:id" element={<LaptopDetailPage />} />
+            <Route path="/laptop/:id" element={<LaptopDetailPage />} />
+            <Route path="/about" element={<AboutPage />} />
+            <Route path="/contact" element={<ContactPage />} />
+            <Route path="*" element={<HomePage />} />
+          </Routes>
+        </Suspense>
       </main>
 
       <Footer />

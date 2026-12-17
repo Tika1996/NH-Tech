@@ -3,13 +3,23 @@ import {
     collection,
     doc,
     getDoc,
+    onSnapshot as firestoreOnSnapshot,
     Timestamp,
     type DocumentData
 } from 'firebase/firestore';
 
+import { onAuthStateChanged } from 'firebase/auth';
 import { RepositoryFactory } from './repository';
-import { db, isFirebaseConfigured } from './firebaseInit';
-import { set as opsSet, getById as opsGetById } from './firebaseOps';
+import { auth, db, isAppOnline, isFirebaseConfigured } from './firebaseInit';
+import {
+    set as opsSet,
+    getById as opsGetById,
+    getAll as opsGetAll,
+    ensureFirestoreAuthReady,
+    convertTimestamps,
+    syncCollectionToLocalCache,
+    getLastFirestoreError
+} from './firebaseOps';
 
 // Re-export initialization and configuration
 export { db, auth, isAppOnline, setAppConnectivityOnline, firebaseConfig, isFirebaseConfigured } from './firebaseInit';
@@ -27,8 +37,39 @@ export {
     remove,
     getAll,
     getById,
-    flushSyncQueue
+    flushSyncQueue,
+    getLastFirestoreError
 } from './firebaseOps';
+
+export const toTimestampMs = (value: unknown): number => {
+    if (!value) return 0;
+    if (value instanceof Date) {
+        const ms = value.getTime();
+        return Number.isFinite(ms) ? ms : 0;
+    }
+    if (typeof value === 'number') {
+        return Number.isFinite(value) ? value : 0;
+    }
+    if (typeof value === 'string') {
+        const parsed = Date.parse(value);
+        return Number.isFinite(parsed) ? parsed : 0;
+    }
+    if (typeof value === 'object') {
+        const v = value as { toMillis?: () => number; toDate?: () => Date; seconds?: number };
+        if (typeof v.toMillis === 'function') {
+            const ms = v.toMillis();
+            return Number.isFinite(ms) ? ms : 0;
+        }
+        if (typeof v.toDate === 'function') {
+            const ms = v.toDate().getTime();
+            return Number.isFinite(ms) ? ms : 0;
+        }
+        if (typeof v.seconds === 'number') {
+            return v.seconds * 1000;
+        }
+    }
+    return 0;
+};
 
 
 // ============================================================
@@ -92,104 +133,6 @@ export const customersCollection = {
         const items = await repo.getAll();
         return items.filter((i: any) => i.phone === phone);
     },
-};
-
-// Inscriptions (from website)
-export interface InscriptionDocument {
-    id: string;
-    trackingNumber: string;
-    customerName: string;
-    customerEmail: string;
-    customerPhone: string;
-    customerWilaya: string;
-    formationId: string;
-    formationName: string;
-    sessionId?: string;
-    sessionName?: string;
-    receiptUrl?: string;
-    status: 'pending' | 'validated' | 'rejected' | 'refunded';
-    adminComment?: string;
-    createdAt: any;
-    validatedAt?: any;
-    validatedBy?: string;
-    transactionId?: string; // Legacy: Single transaction
-    transactionIds?: string[]; // New: Array of transactions for installments
-    paidAmount?: number;
-    totalAmount?: number;
-}
-
-export const inscriptionsCollection = {
-    getAll: async () => {
-        const repo = RepositoryFactory.getRepository<InscriptionDocument>('inscriptions');
-        const items = await repo.getAll();
-        return items.sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
-    },
-    getPending: async () => {
-        const repo = RepositoryFactory.getRepository<InscriptionDocument>('inscriptions');
-        const items = await repo.getAll();
-        return items.filter((i) => i.status === 'pending')
-            .sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
-    },
-    getById: (id: string) => RepositoryFactory.getRepository<InscriptionDocument>('inscriptions').getById(id),
-    create: (data: Omit<InscriptionDocument, 'id'>) => RepositoryFactory.getRepository('inscriptions').create(data as any),
-    update: (id: string, data: Partial<InscriptionDocument>) => RepositoryFactory.getRepository('inscriptions').update(id, data as any),
-    validate: async (id: string, adminId: string, comment?: string) => {
-        const repo = RepositoryFactory.getRepository('inscriptions');
-        await repo.update(id, {
-            status: 'validated',
-            validatedAt: Timestamp.now(),
-            validatedBy: adminId,
-            adminComment: comment || '',
-        } as any);
-    },
-    reject: async (id: string, adminId: string, comment: string) => {
-        const repo = RepositoryFactory.getRepository('inscriptions');
-        await repo.update(id, {
-            status: 'rejected',
-            validatedAt: Timestamp.now(),
-            validatedBy: adminId,
-            adminComment: comment,
-        } as any);
-    },
-    delete: (id: string) => RepositoryFactory.getRepository('inscriptions').delete(id),
-};
-
-// ============================================================
-// SESSIONS DE FORMATION
-// ============================================================
-
-export interface SessionDocument {
-    id: string;
-    formationId: string;
-    formationName: string;
-    startDate: string;
-    endDate: string;
-    schedule: string;
-    capacity: number;
-    enrolled: number;
-    instructor: string;
-    location: string;
-    status: 'open' | 'in_progress' | 'completed' | 'cancelled';
-    createdAt?: any;
-    createdBy?: string;
-}
-
-export const sessionsCollection = {
-    getAll: async () => {
-        const repo = RepositoryFactory.getRepository<SessionDocument>('sessions');
-        const items = await repo.getAll();
-        return items.sort((a, b) => (b.startDate || '').localeCompare(a.startDate || ''));
-    },
-    getByFormation: async (formationId: string) => {
-        const repo = RepositoryFactory.getRepository<SessionDocument>('sessions');
-        const items = await repo.getAll();
-        return items.filter(s => s.formationId === formationId)
-            .sort((a, b) => (b.startDate || '').localeCompare(a.startDate || ''));
-    },
-    getById: (id: string) => RepositoryFactory.getRepository<SessionDocument>('sessions').getById(id),
-    create: (data: Omit<SessionDocument, 'id'>) => RepositoryFactory.getRepository('sessions').create(data as any),
-    update: (id: string, data: Partial<SessionDocument>) => RepositoryFactory.getRepository('sessions').update(id, data as any),
-    delete: (id: string) => RepositoryFactory.getRepository('sessions').delete(id),
 };
 
 // ============================================================
@@ -387,24 +330,127 @@ export interface RepairDossier {
     source: 'store';
 }
 
+const sortRepairsNewestFirst = (items: RepairDossier[]): RepairDossier[] => {
+    return [...items].sort((a, b) => {
+        const bMs = toTimestampMs(b.createdAt) || Date.parse(b.depositDate || '') || 0;
+        const aMs = toTimestampMs(a.createdAt) || Date.parse(a.depositDate || '') || 0;
+        if (bMs !== aMs) return bMs - aMs;
+        return (b.id || '').localeCompare(a.id || '');
+    });
+};
+
 export const repairsCollection = {
-    getAll: async () => {
-        const repo = RepositoryFactory.getRepository<RepairDossier>('repairs');
-        const items = await repo.getAll();
-        return items.sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
+    getAll: async (options?: { forceServer?: boolean }) => {
+        const items = isFirebaseConfigured()
+            ? await opsGetAll<RepairDossier>('repairs', [], options)
+            : await RepositoryFactory.getRepository<RepairDossier>('repairs').getAll();
+        return sortRepairsNewestFirst(items);
     },
     getByStatus: async (status: RepairStatus) => {
-        const repo = RepositoryFactory.getRepository<RepairDossier>('repairs');
-        const items = await repo.getAll();
-        return items.filter(r => r.status === status)
-            .sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
+        const items = await repairsCollection.getAll();
+        return sortRepairsNewestFirst(items.filter(r => r.status === status));
     },
     getActive: async () => {
-        const repo = RepositoryFactory.getRepository<RepairDossier>('repairs');
-        const items = await repo.getAll();
+        const items = await repairsCollection.getAll();
         const closedStatuses: RepairStatus[] = ['picked_up', 'cancelled'];
-        return items.filter(r => !closedStatuses.includes(r.status))
-            .sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
+        return sortRepairsNewestFirst(items.filter(r => !closedStatuses.includes(r.status)));
+    },
+    onSnapshot: (
+        onData: (items: RepairDossier[], meta: { source: 'cloud' | 'cache' | 'local'; error?: string }) => void
+    ): (() => void) => {
+        if (!isFirebaseConfigured()) {
+            repairsCollection.getAll()
+                .then((items) => onData(items, { source: 'local' }))
+                .catch(() => onData([], { source: 'local' }));
+            return () => {};
+        }
+
+        let disposed = false;
+        let unsubSnapshot: (() => void) | null = null;
+
+        const fallbackToLocal = async (errorCode?: string) => {
+            if (disposed) return;
+            try {
+                const { db: localDB } = await import('./db');
+                const localItems = await localDB.table('repairs').toArray() as RepairDossier[];
+                if (!disposed) {
+                    onData(sortRepairsNewestFirst(localItems), { source: 'local', error: errorCode });
+                }
+            } catch {
+                if (!disposed) {
+                    onData([], { source: 'local', error: errorCode });
+                }
+            }
+        };
+
+        const attach = async () => {
+            if (disposed) return;
+            await ensureFirestoreAuthReady();
+            if (disposed) return;
+
+            if (unsubSnapshot) {
+                unsubSnapshot();
+                unsubSnapshot = null;
+            }
+
+            try {
+                unsubSnapshot = firestoreOnSnapshot(
+                    collection(db, 'repairs'),
+                    (snapshot) => {
+                        if (disposed) return;
+                        const items = sortRepairsNewestFirst(
+                            snapshot.docs.map((d) => ({
+                                id: d.id,
+                                ...convertTimestamps(d.data()),
+                            })) as RepairDossier[]
+                        );
+
+                        if (!snapshot.metadata.fromCache) {
+                            syncCollectionToLocalCache('repairs', items).catch(() => {});
+                        }
+
+                        onData(items, {
+                            source: snapshot.metadata.fromCache ? 'cache' : 'cloud',
+                        });
+                    },
+                    (err: any) => {
+                        console.error(
+                            `[REPAIRS_SYNC] Firestore snapshot error (authUid: ${auth.currentUser?.uid || 'none'}):`,
+                            err?.code || err?.message || err
+                        );
+                        fallbackToLocal(err?.code || err?.message || 'firestore-error');
+                    }
+                );
+            } catch (err: any) {
+                fallbackToLocal(err?.code || err?.message || 'firestore-error');
+            }
+        };
+
+        attach();
+
+        const unsubAuth = onAuthStateChanged(auth, (user) => {
+            if (user && !disposed) {
+                attach();
+            }
+        });
+
+        const handleAuthReady = () => {
+            if (!disposed && isAppOnline()) {
+                attach();
+            }
+        };
+        if (typeof window !== 'undefined') {
+            window.addEventListener('nhtech:auth-ready', handleAuthReady);
+        }
+
+        return () => {
+            disposed = true;
+            if (unsubSnapshot) unsubSnapshot();
+            unsubAuth();
+            if (typeof window !== 'undefined') {
+                window.removeEventListener('nhtech:auth-ready', handleAuthReady);
+            }
+        };
     },
     getById: (id: string) => RepositoryFactory.getRepository<RepairDossier>('repairs').getById(id),
     create: (data: Omit<RepairDossier, 'id'>) => RepositoryFactory.getRepository('repairs').create(data as any),
@@ -493,7 +539,27 @@ export const staffCollection = {
         return null;
     },
     onSnapshot: (id: string, callback: (doc: StaffDocument | null) => void) => {
-        RepositoryFactory.getRepository<StaffDocument>('staff').getById(id).then(callback);
+        if (isFirebaseConfigured()) {
+            try {
+                const docRef = doc(db, 'staff', id);
+                return firestoreOnSnapshot(
+                    docRef,
+                    (snap) => {
+                        if (snap.exists()) {
+                            callback({ id: snap.id, ...snap.data() } as StaffDocument);
+                        } else {
+                            callback(null);
+                        }
+                    },
+                    () => {
+                        RepositoryFactory.getRepository<StaffDocument>('staff').getById(id).then(callback).catch(() => {});
+                    }
+                );
+            } catch {
+                // fallback below
+            }
+        }
+        RepositoryFactory.getRepository<StaffDocument>('staff').getById(id).then(callback).catch(() => {});
         return () => { };
     },
     create: (data: DocumentData) => RepositoryFactory.getRepository('staff').create(data),
@@ -508,7 +574,7 @@ export const transactionsCollection = {
     getAll: async (limitCount = 50) => {
         const repo = RepositoryFactory.getRepository<any>('transactions');
         let items = await repo.getAll();
-        items.sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
+        items.sort((a, b) => toTimestampMs(b.createdAt) - toTimestampMs(a.createdAt));
         return items.slice(0, limitCount);
     },
     getById: (id: string) => RepositoryFactory.getRepository('transactions').getById(id),
@@ -548,109 +614,6 @@ export const transactionsCollection = {
     }
 };
 
-
-// Réservations
-export const reservationsCollection = {
-    getAll: async () => {
-        return await RepositoryFactory.getRepository<any>('reservations').getAll();
-    },
-    getById: (id: string) => RepositoryFactory.getRepository<any>('reservations').getById(id),
-    create: (data: DocumentData) => RepositoryFactory.getRepository('reservations').create(data),
-    update: (id: string, data: DocumentData) => RepositoryFactory.getRepository<any>('reservations').update(id, data),
-    delete: (id: string) => RepositoryFactory.getRepository<any>('reservations').delete(id),
-
-    getByDate: (dateStr: string) => RepositoryFactory.getRepository<any>('reservations').getByDate(dateStr),
-
-    getByDateRange: async (startDate: Date, endDate: Date) => {
-        const startStr = startDate.toISOString().split('T')[0];
-        const endStr = endDate.toISOString().split('T')[0];
-
-        const all = await RepositoryFactory.getRepository<any>('reservations').getAll();
-        return all.filter((r: any) => r.date >= startStr && r.date <= endStr)
-            .sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time));
-    },
-
-    /**
-     * Check for conflicts with existing reservations
-     * @param date - Date string (YYYY-MM-DD)
-     * @param time - Time string (HH:MM)
-     * @param duration - Duration in minutes
-     * @param room - Room ID (optional)
-     * @param excludeId - Reservation ID to exclude (for updates)
-     * @returns Conflicting reservations, if any
-     */
-    checkConflict: async (
-        date: string,
-        time: string,
-        duration: number,
-        room?: string,
-        excludeId?: string
-    ): Promise<{ hasConflict: boolean; conflicts: any[] }> => {
-        const all = await RepositoryFactory.getRepository<any>('reservations').getAll();
-
-        // Filter reservations on the same date (excluding cancelled)
-        const sameDay = all.filter((r: any) =>
-            r.date === date &&
-            r.status !== 'cancelled' &&
-            r.id !== excludeId
-        );
-
-        // Parse new event time range
-        const [newHour, newMin] = time.split(':').map(Number);
-        const newStart = newHour * 60 + newMin;
-        const newEnd = newStart + duration;
-
-        const conflicts: any[] = [];
-
-        for (const existing of sameDay) {
-            // Check room conflict (if both have rooms and they match)
-            const sameRoom = room && existing.room && room === existing.room;
-
-            if (!sameRoom) continue; // No room conflict if different rooms
-
-            // Parse existing event time range
-            const [existHour, existMin] = (existing.time || '00:00').split(':').map(Number);
-            const existStart = existHour * 60 + existMin;
-            const existEnd = existStart + (existing.duration || 60);
-
-            // Check time overlap
-            const overlaps = (newStart < existEnd) && (newEnd > existStart);
-
-            if (overlaps) {
-                conflicts.push(existing);
-            }
-        }
-
-        return {
-            hasConflict: conflicts.length > 0,
-            conflicts,
-        };
-    },
-};
-
-// Locations (salles & espaces)
-export const locationsCollection = {
-    getAll: async () => {
-        return await RepositoryFactory.getRepository<any>('locations').getAll();
-    },
-    getById: (id: string) => RepositoryFactory.getRepository<any>('locations').getById(id),
-    create: (data: DocumentData) => RepositoryFactory.getRepository('locations').create(data),
-    update: (id: string, data: DocumentData) => RepositoryFactory.getRepository<any>('locations').update(id, data),
-    delete: (id: string) => RepositoryFactory.getRepository<any>('locations').delete(id),
-
-    getByDate: (dateStr: string) => RepositoryFactory.getRepository<any>('locations').getByDate(dateStr),
-
-    getByDateRange: async (startDate: Date, endDate: Date) => {
-        const startStr = startDate.toISOString().split('T')[0];
-        const endStr = endDate.toISOString().split('T')[0];
-
-        const all = await RepositoryFactory.getRepository<any>('locations').getAll();
-        return all.filter((r: any) => {
-            const date = r.startDate || r.date;
-            return date >= startStr && date <= endStr;
-        }).sort((a: any, b: any) => (a.startDate || a.date || '').localeCompare(b.startDate || b.date || '') || (a.startTime || a.time || '').localeCompare(b.startTime || b.time || ''));
-    },
-};
 
 // RH
 export const attendanceCollection = {
@@ -717,26 +680,9 @@ export const stockMovementsCollection = {
         const repo = RepositoryFactory.getRepository<any>('stockMovements');
         const items = await repo.getAll();
         return items.filter((i: any) => i.productId === productId)
-            .sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0))
+            .sort((a, b) => toTimestampMs(b.createdAt) - toTimestampMs(a.createdAt))
             .slice(0, 50);
     }
-};
-
-// Material Movements (Equipment Checkout/Return)
-export const materialMovementsCollection = {
-    getAll: async () => {
-        const items = await RepositoryFactory.getRepository<any>('materialMovements').getAll();
-        return items.sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
-    },
-    getById: (id: string) => RepositoryFactory.getRepository('materialMovements').getById(id),
-    create: (data: any) => RepositoryFactory.getRepository('materialMovements').create(data),
-    update: (id: string, data: any) => RepositoryFactory.getRepository('materialMovements').update(id, data),
-    delete: (id: string) => RepositoryFactory.getRepository('materialMovements').delete(id),
-    getActive: async () => {
-        const repo = RepositoryFactory.getRepository<any>('materialMovements');
-        const items = await repo.getAll();
-        return items.filter((i: any) => i.status === 'out' || i.status === 'overdue');
-    },
 };
 
 // Settings

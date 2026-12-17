@@ -196,7 +196,7 @@ export function CreateAccountModal({ isOpen, onClose, onSuccess, initialRole = '
     };
 
     return (
-        <div className="modal-backdrop open" onClick={onClose}>
+        <div className="modal-backdrop open">
             <div className="create-account-modal" onClick={(e) => e.stopPropagation()}>
                 <div className="modal-header">
                     <h3>

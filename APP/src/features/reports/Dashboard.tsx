@@ -102,24 +102,39 @@ export function Dashboard() {
     fetchDashboardData();
   }, [fetchDashboardData]);
 
-  // Helper: Filter records by selected period
-  const isDateInPeriod = useCallback((dateObjOrStr: Date | string | undefined): boolean => {
-    if (!dateObjOrStr) return false;
+  // Helper: Filter records by selected period (supports fallback createdAt when dateStr is missing)
+  const isDateInPeriod = useCallback((dateObjOrStr: Date | string | undefined, fallbackCreatedAt?: any): boolean => {
+    if (period === 'all') return true;
+
+    let sourceVal: any = dateObjOrStr;
+    if (!sourceVal && fallbackCreatedAt) {
+      if (typeof fallbackCreatedAt?.toDate === 'function') {
+        sourceVal = fallbackCreatedAt.toDate();
+      } else if (typeof fallbackCreatedAt?.seconds === 'number') {
+        sourceVal = new Date(fallbackCreatedAt.seconds * 1000);
+      } else {
+        sourceVal = fallbackCreatedAt;
+      }
+    }
+    if (!sourceVal) return false;
+
     let d: Date;
-    if (dateObjOrStr instanceof Date) {
-      d = dateObjOrStr;
-    } else {
+    if (sourceVal instanceof Date) {
+      d = sourceVal;
+    } else if (typeof sourceVal === 'string') {
       // Parse string format (e.g. "04/08/2026" or "2026-08-04")
-      if (dateObjOrStr.includes('/')) {
-        const parts = dateObjOrStr.split('/');
+      if (sourceVal.includes('/')) {
+        const parts = sourceVal.split('/');
         if (parts.length === 3) {
           d = new Date(parseInt(parts[2], 10), parseInt(parts[1], 10) - 1, parseInt(parts[0], 10));
         } else {
-          d = new Date(dateObjOrStr);
+          d = new Date(sourceVal);
         }
       } else {
-        d = new Date(dateObjOrStr);
+        d = new Date(sourceVal);
       }
+    } else {
+      d = new Date(sourceVal);
     }
 
     if (isNaN(d.getTime())) return true; // Fallback
@@ -139,7 +154,6 @@ export function Dashboard() {
         return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth();
       case 'year':
         return d.getFullYear() === now.getFullYear();
-      case 'all':
       default:
         return true;
     }
@@ -149,12 +163,12 @@ export function Dashboard() {
 
   // 1. Valid Paid Invoices (Store POS - Exclude Website channel to avoid double-counting)
   const validInvoices = useMemo(() => {
-    return invoices.filter(i => i.channel !== 'website' && (i.status === 'Payée' || i.status === 'En livraison') && isDateInPeriod(i.dateStr));
+    return invoices.filter(i => i.channel !== 'website' && (i.status === 'Payée' || i.status === 'En livraison') && isDateInPeriod(i.dateStr, (i as any).createdAt));
   }, [invoices, isDateInPeriod]);
 
   // 2. Valid Web Orders (Exclude cancelled, returned, or refunded orders)
   const validOrders = useMemo(() => {
-    return orders.filter(o => (o.status === 'confirmed' || o.status === 'shipping' || o.status === 'delivered') && (o.status as string) !== 'cancelled' && (o.status as string) !== 'returned' && !o.isRefunded && isDateInPeriod(o.dateStr));
+    return orders.filter(o => (o.status === 'confirmed' || o.status === 'shipping' || o.status === 'delivered') && (o.status as string) !== 'cancelled' && (o.status as string) !== 'returned' && !o.isRefunded && isDateInPeriod(o.dateStr, (o as any).createdAt));
   }, [orders, isDateInPeriod]);
 
   // Financial Summary
@@ -162,12 +176,27 @@ export function Dashboard() {
   const webRevenue = useMemo(() => validOrders.reduce((sum, o) => sum + (o.totalAmount || 0), 0), [validOrders]);
   const totalRevenue = storeRevenue + webRevenue;
 
-  // Net Profit Calculation
+  // Net Profit Calculation (looks up real catalog purchasePrice when order item omits it)
   const storeNetProfit = useMemo(() => validInvoices.reduce((sum, i) => sum + (i.netProfit || (i.totalPrice * 0.2)), 0), [validInvoices]);
   const webNetProfit = useMemo(() => validOrders.reduce((sum, o) => {
-    const cost = (o.items || []).reduce((c, item) => c + ((item.purchaseUnitPrice || (item.unitPrice * 0.75)) * (item.quantity || 1)), 0);
+    const cost = (o.items || []).reduce((c, item) => {
+      let unitCost = item.purchaseUnitPrice || 0;
+      if (!unitCost && item.productId) {
+        const foundProd =
+          item.productType === 'laptop'
+            ? laptops.find(l => l.id === item.productId)
+            : pieces.find(p => p.id === item.productId);
+        if (foundProd && foundProd.purchasePrice) {
+          unitCost = foundProd.purchasePrice;
+        }
+      }
+      if (!unitCost) {
+        unitCost = (item.unitPrice || 0) * 0.75;
+      }
+      return c + (unitCost * (item.quantity || 1));
+    }, 0);
     return sum + Math.max(0, (o.totalAmount || 0) - cost);
-  }, 0), [validOrders]);
+  }, 0), [validOrders, laptops, pieces]);
   const totalNetProfit = storeNetProfit + webNetProfit;
 
   // Margin %
@@ -192,8 +221,8 @@ export function Dashboard() {
   const activeRepairsCount = useMemo(() => repairs.filter(r => !['picked_up', 'cancelled'].includes(r.status)).length, [repairs]);
 
   // Retours & Annulations
-  const returnedInvoices = useMemo(() => invoices.filter(i => (i.status === 'Retourné' || i.status === 'Annulée') && isDateInPeriod(i.dateStr)), [invoices, isDateInPeriod]);
-  const cancelledOrders = useMemo(() => orders.filter(o => (o.status === 'cancelled' || o.status === 'returned' || o.isRefunded) && isDateInPeriod(o.dateStr)), [orders, isDateInPeriod]);
+  const returnedInvoices = useMemo(() => invoices.filter(i => (i.status === 'Retourné' || i.status === 'Annulée') && isDateInPeriod(i.dateStr, (i as any).createdAt)), [invoices, isDateInPeriod]);
+  const cancelledOrders = useMemo(() => orders.filter(o => (o.status === 'cancelled' || o.status === 'returned' || o.isRefunded) && isDateInPeriod(o.dateStr, (o as any).createdAt)), [orders, isDateInPeriod]);
   const totalReturnedCount = returnedInvoices.length + cancelledOrders.length;
   const totalReturnedAmount = returnedInvoices.reduce((sum, i) => sum + (i.totalPrice || 0), 0) +
                                 cancelledOrders.reduce((sum, o) => sum + (o.totalAmount || 0), 0);

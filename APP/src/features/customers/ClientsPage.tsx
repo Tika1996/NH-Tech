@@ -19,11 +19,17 @@ import {
   Filter,
   Globe,
   FileSpreadsheet,
+  Wallet,
 } from 'lucide-react';
 import { CustomerHistoryModal } from './CustomerHistoryModal';
 import { usePermissions } from '../../hooks/usePermissions';
 import { exportToExcel } from '../../lib/excelExport';
 import { getAll } from '../../lib/firebaseOps';
+import {
+  computePartnerBalance,
+  usePartnerLedger,
+  type PartnerBalanceSummary,
+} from '../../lib/partnerLedgerStore';
 
 // --- Types ---
 
@@ -33,7 +39,8 @@ interface Client {
   phone: string;
   email: string;
   address: string;
-  type: 'particulier' | 'revendeur' | 'entreprise' | 'web';
+  type: 'particulier' | 'revendeur' | 'entreprise' | 'web' | 'fournisseur';
+  isSupplier?: boolean;
   source?: 'magasin' | 'website';
   notes: string;
   totalSpent: number;
@@ -241,6 +248,7 @@ export function ClientsPage() {
   const { showToast } = useToast();
 
   const { customers: clients, addCustomer, updateCustomer: updateStoreCustomer, deleteCustomer: deleteStoreCustomer } = useCustomers();
+  const { entries: ledgerEntries } = usePartnerLedger();
 
   const [allInvoices, setAllInvoices] = useState<any[]>([]);
   const [allOrders, setAllOrders] = useState<any[]>([]);
@@ -252,7 +260,7 @@ export function ClientsPage() {
   }, []);
 
   const [searchQuery, setSearchQuery] = useState('');
-  const [typeFilter, setTypeFilter] = useState<'all' | 'particulier' | 'revendeur' | 'entreprise' | 'web'>('all');
+  const [typeFilter, setTypeFilter] = useState<'all' | 'particulier' | 'revendeur' | 'entreprise' | 'web' | 'fournisseur' | 'with_balance'>('all');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingClient, setEditingClient] = useState<Client | null>(null);
   const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null);
@@ -263,9 +271,29 @@ export function ClientsPage() {
   const [formPhone, setFormPhone] = useState('');
   const [formEmail, setFormEmail] = useState('');
   const [formAddress, setFormAddress] = useState('');
-  const [formType, setFormType] = useState<'particulier' | 'revendeur' | 'entreprise' | 'web'>('particulier');
+  const [formType, setFormType] = useState<'particulier' | 'revendeur' | 'entreprise' | 'web' | 'fournisseur'>('particulier');
+  const [formIsSupplier, setFormIsSupplier] = useState(false);
   const [formNotes, setFormNotes] = useState('');
   const [formErrors, setFormErrors] = useState<Record<string, boolean>>({});
+
+  // Compute net balance per partner
+  const balanceMap = useMemo(() => {
+    const map = new Map<string, PartnerBalanceSummary>();
+    clients.forEach((c) => {
+      map.set(c.id, computePartnerBalance(ledgerEntries, c));
+    });
+    return map;
+  }, [clients, ledgerEntries]);
+
+  const ledgerTotals = useMemo(() => {
+    let totalTheyOweMe = 0;
+    let totalIOweThem = 0;
+    balanceMap.forEach((bal) => {
+      if (bal.netBalance > 0) totalTheyOweMe += bal.netBalance;
+      else if (bal.netBalance < 0) totalIOweThem += Math.abs(bal.netBalance);
+    });
+    return { totalTheyOweMe, totalIOweThem };
+  }, [balanceMap]);
 
   // --- Stats ---
   const totalClients = clients.length;
@@ -276,7 +304,13 @@ export function ClientsPage() {
 
   // --- Filter & Search ---
   const filteredClients = clients.filter(c => {
-    const matchesType = typeFilter === 'all' || c.type === typeFilter || (typeFilter === 'web' && (c.type === 'web' || c.source === 'website'));
+    const bal = balanceMap.get(c.id);
+    const matchesType =
+      typeFilter === 'all' ||
+      c.type === typeFilter ||
+      (typeFilter === 'web' && (c.type === 'web' || c.source === 'website')) ||
+      (typeFilter === 'fournisseur' && (c.isSupplier || c.type === 'fournisseur')) ||
+      (typeFilter === 'with_balance' && Boolean(bal && bal.netBalance !== 0));
     const q = searchQuery.toLowerCase().trim();
     const name = (c.name || '').toLowerCase();
     const phone = (c.phone || '').toLowerCase();
@@ -372,6 +406,7 @@ export function ClientsPage() {
     setFormEmail('');
     setFormAddress('');
     setFormType('particulier');
+    setFormIsSupplier(false);
     setFormNotes('');
     setFormErrors({});
     setIsModalOpen(true);
@@ -384,6 +419,7 @@ export function ClientsPage() {
     setFormEmail(client.email);
     setFormAddress(client.address);
     setFormType(client.type);
+    setFormIsSupplier(Boolean(client.isSupplier || client.type === 'fournisseur'));
     setFormNotes(client.notes);
     setFormErrors({});
     setIsModalOpen(true);
@@ -405,6 +441,8 @@ export function ClientsPage() {
       return;
     }
 
+    const effectiveIsSupplier = formIsSupplier || formType === 'fournisseur';
+
     if (editingClient) {
       updateStoreCustomer(editingClient.id, {
         name: formName.trim(),
@@ -412,6 +450,7 @@ export function ClientsPage() {
         email: formEmail.trim(),
         address: formAddress.trim(),
         type: formType,
+        isSupplier: effectiveIsSupplier,
         notes: formNotes.trim()
       });
       showToast(t.toastEdited, 'success');
@@ -422,6 +461,7 @@ export function ClientsPage() {
         email: formEmail.trim(),
         address: formAddress.trim(),
         type: formType,
+        isSupplier: effectiveIsSupplier,
         notes: formNotes.trim(),
         totalSpent: 0,
         purchaseCount: 0
@@ -446,6 +486,7 @@ export function ClientsPage() {
       case 'particulier': return { label: t.typeParticulier, className: 'badge-blue' };
       case 'revendeur': return { label: t.typeRevendeur, className: 'badge-amber' };
       case 'entreprise': return { label: t.typeEntreprise, className: 'badge-purple' };
+      case 'fournisseur': return { label: lang === 'ar' ? 'مورد' : lang === 'en' ? 'Supplier' : 'Fournisseur', className: 'badge-amber' };
       default: return { label: type, className: '' };
     }
   };
@@ -455,28 +496,24 @@ export function ClientsPage() {
       {/* Page Header */}
       <div className="page-header-row">
         <div>
-          <h1 className="page-title"><Users size={28} className="title-icon" /> {t.pageTitle}</h1>
-          <p className="page-subtitle">{t.pageSubtitle}</p>
+          <h1 className="page-title">
+            <Users size={28} className="title-icon" />{' '}
+            {lang === 'ar' ? 'العملاء والموردون' : lang === 'en' ? 'Clients & Suppliers' : 'Clients & Fournisseurs'}
+          </h1>
+          <p className="page-subtitle">
+            {lang === 'ar'
+              ? 'إدارة قاعدة العملاء والموردين ومتابعة الأرصدة والديون والمستحقات.'
+              : lang === 'en'
+              ? 'Manage clients, suppliers, order history, and account balances.'
+              : 'Gérez vos clients et fournisseurs, leurs achats, ventes et soldes courants.'}
+          </p>
         </div>
         <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
           {canExport && (
             <button
-              className="btn-secondary-action"
+              className="btn btn-secondary"
               type="button"
               onClick={handleExportExcel}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 8,
-                padding: '9px 16px',
-                borderRadius: 12,
-                border: '1px solid var(--border-secondary)',
-                background: 'var(--bg-elevated)',
-                color: 'var(--text-primary)',
-                cursor: 'pointer',
-                fontWeight: 600,
-                fontSize: '0.85rem'
-              }}
             >
               <FileSpreadsheet size={18} color="#10b981" />
               <span>{t.exportExcel}</span>
@@ -537,6 +574,21 @@ export function ClientsPage() {
             <span className="kpi-sub" style={{ color: '#a855f7' }}>{t.entreprisesDesc}</span>
           </div>
         </div>
+
+        {canViewFinancials && (
+          <div className="kpi-card" onClick={() => setTypeFilter('with_balance')} style={{ cursor: 'pointer' }}>
+            <div className="kpi-icon" style={{ background: 'linear-gradient(135deg, #0055ff 0%, #00d4ff 100%)', color: '#ffffff' }}><Wallet size={22} color="#ffffff" /></div>
+            <div className="kpi-info">
+              <span className="kpi-label">{lang === 'ar' ? 'الحسابات والأرصدة' : lang === 'en' ? 'Accounts & Balances' : 'Comptes & Soldes'}</span>
+              <h3 className="kpi-value" style={{ fontSize: '1.05rem', color: '#10b981' }}>
+                +{ledgerTotals.totalTheyOweMe.toLocaleString()} DZD
+              </h3>
+              <span className="kpi-sub" style={{ color: '#ef4444', fontWeight: 700 }}>
+                {lang === 'ar' ? 'عليّ لهم:' : lang === 'en' ? 'I owe:' : 'Je leur dois :'} -{ledgerTotals.totalIOweThem.toLocaleString()} DZD
+              </span>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Search & Filters Toolbar */}
@@ -554,6 +606,8 @@ export function ClientsPage() {
         <div className="filters-group">
           <select value={typeFilter} onChange={e => setTypeFilter(e.target.value as any)}>
             <option value="all">{t.filterAll}</option>
+            <option value="fournisseur">{lang === 'ar' ? 'الموردون' : lang === 'en' ? 'Suppliers' : 'Fournisseurs'}</option>
+            <option value="with_balance">{lang === 'ar' ? 'بأرصدة (ديون / مستحقات)' : lang === 'en' ? 'With balance (Due/Owed)' : 'Avec solde (Dettes/Créances)'}</option>
             <option value="web">{t.typeWeb || 'Clients Web'}</option>
             <option value="particulier">{t.filterParticulier}</option>
             <option value="revendeur">{t.filterRevendeur}</option>
@@ -579,6 +633,7 @@ export function ClientsPage() {
                   <th>{t.colPhone}</th>
                   <th>{t.colAddress}</th>
                   <th>{t.colType}</th>
+                  {canViewFinancials && <th>{lang === 'ar' ? 'الرصيد / الحساب' : lang === 'en' ? 'Balance' : 'Solde / Compte'}</th>}
                   <th>{t.colTotalSpent}</th>
                   <th>{t.colPurchases}</th>
                   <th>{t.colDate}</th>
@@ -609,6 +664,8 @@ export function ClientsPage() {
                   const avatarInitial = (clientName.trim().charAt(0) || 'C').toUpperCase();
                   const totalSpentNum = typeof client.totalSpent === 'number' ? client.totalSpent : (Number(client.totalSpent) || 0);
                   const purchaseCountNum = typeof client.purchaseCount === 'number' ? client.purchaseCount : (Number(client.purchaseCount) || 0);
+                  const bal = balanceMap.get(client.id);
+                  const isDualRole = Boolean(client.isSupplier && client.type !== 'fournisseur');
 
                   return (
                     <tr key={client.id}>
@@ -623,7 +680,35 @@ export function ClientsPage() {
                       </td>
                       <td><span className="mono">{client.phone || '-'}</span></td>
                       <td><span className="date-text">{client.address || '-'}</span></td>
-                      <td><span className={badgeClass} style={badgeStyle}>{badge.label}</span></td>
+                      <td>
+                        <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap', alignItems: 'center' }}>
+                          <span className={badgeClass} style={badgeStyle}>{badge.label}</span>
+                          {isDualRole && (
+                            <span className="status-pill warning" style={{ fontSize: '0.68rem' }}>
+                              {lang === 'ar' ? 'مورد' : lang === 'en' ? 'Supplier' : 'Fournisseur'}
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                      {canViewFinancials && (
+                        <td>
+                          {bal && (bal.hasSupplierActivity || bal.hasClientCreditActivity) ? (
+                            bal.netBalance > 0 ? (
+                              <span className="status-pill paid">
+                                {lang === 'ar' ? `لي عليه +${bal.netBalance.toLocaleString()}` : `Il me doit +${bal.netBalance.toLocaleString()} DZD`}
+                              </span>
+                            ) : bal.netBalance < 0 ? (
+                              <span className="status-pill returned">
+                                {lang === 'ar' ? `عليّ له ${Math.abs(bal.netBalance).toLocaleString()}` : `Je lui dois ${Math.abs(bal.netBalance).toLocaleString()} DZD`}
+                              </span>
+                            ) : (
+                              <span className="status-pill cancelled">{lang === 'ar' ? 'مصفّى' : 'Soldé'}</span>
+                            )
+                          ) : (
+                            <span style={{ color: 'var(--text-tertiary)' }}>—</span>
+                          )}
+                        </td>
+                      )}
                       <td><span className="total-price-text">{canViewFinancials ? `${totalSpentNum.toLocaleString()} ${t.dzdSuffix}` : '**** DZD'}</span></td>
                       <td><span className="mono" style={{ fontWeight: 700 }}>{purchaseCountNum}</span></td>
                       <td><div className="date-time-cell"><span className="date-text">{client.createdAt || '-'}</span></div></td>
@@ -668,7 +753,7 @@ export function ClientsPage() {
 
       {/* Add/Edit Modal */}
       {isModalOpen && (
-        <div className="modal-backdrop open" onClick={closeModal}>
+        <div className="modal-backdrop open">
           <div className="client-modal" onClick={e => e.stopPropagation()}>
             <div className="modal-header">
               <h3>{editingClient ? t.modalEditTitle : t.modalAddTitle}</h3>
@@ -703,9 +788,25 @@ export function ClientsPage() {
                     <option value="particulier">{t.typeParticulier}</option>
                     <option value="revendeur">{t.typeRevendeur}</option>
                     <option value="entreprise">{t.typeEntreprise}</option>
+                    <option value="fournisseur">{lang === 'ar' ? 'مورد' : lang === 'en' ? 'Supplier' : 'Fournisseur'}</option>
                   </select>
                 </div>
               </div>
+              <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.84rem', fontWeight: 600, color: 'var(--text-primary)', cursor: 'pointer', marginBottom: '4px' }}>
+                <input
+                  type="checkbox"
+                  checked={formIsSupplier || formType === 'fournisseur'}
+                  disabled={formType === 'fournisseur'}
+                  onChange={e => setFormIsSupplier(e.target.checked)}
+                />
+                <span>
+                  {lang === 'ar'
+                    ? 'هو أيضاً مورد (أشتري منه مخزوناً)'
+                    : lang === 'en'
+                    ? 'Also a supplier (I buy stock from them)'
+                    : "Est aussi fournisseur (j'achète du stock chez lui)"}
+                </span>
+              </label>
               <div className="form-group">
                 <label><StickyNote size={14} /> {t.labelNotes}</label>
                 <textarea className="input-field textarea-field" value={formNotes} onChange={e => setFormNotes(e.target.value)} rows={3} />
@@ -734,7 +835,7 @@ export function ClientsPage() {
         </div>
       )}
 
-      {/* History Modal */}
+      {/* History & Balance Modal */}
       {historyClient && (
         <CustomerHistoryModal
           isOpen={true}
@@ -743,10 +844,15 @@ export function ClientsPage() {
             id: historyClient.id,
             name: historyClient.name || 'Client',
             phone: historyClient.phone || '',
+            type: historyClient.type,
+            isSupplier: historyClient.isSupplier,
             totalSpent: typeof historyClient.totalSpent === 'number' ? historyClient.totalSpent : 0,
             visitCount: typeof historyClient.purchaseCount === 'number' ? historyClient.purchaseCount : 0,
           }}
           transactions={customerTransactions}
+          ledgerEntries={ledgerEntries}
+          canViewFinancials={canViewFinancials}
+          canEdit={canEdit}
         />
       )}
 
@@ -790,23 +896,34 @@ export function ClientsPage() {
         .clients-page .btn {
           display: inline-flex;
           align-items: center;
+          justify-content: center;
           gap: 8px;
-          padding: 10px 20px;
+          min-height: 42px;
+          padding: 0 18px;
           border-radius: 12px;
           font-size: 0.88rem;
           font-weight: 600;
           cursor: pointer;
-          border: none;
-          transition: all 0.2s;
+          border: 1px solid transparent;
+          transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
           font-family: inherit;
+          box-sizing: border-box;
         }
 
         .clients-page .btn-primary {
-          background: var(--color-brand);
+          background: linear-gradient(135deg, #0057FF 0%, #0044CC 100%);
           color: #fff;
-          box-shadow: 0 4px 16px rgba(0, 85, 255, 0.3);
+          border-color: transparent;
+          box-shadow: 0 4px 14px rgba(0, 87, 255, 0.26);
         }
-        .clients-page .btn-primary:hover { box-shadow: 0 6px 24px rgba(0, 85, 255, 0.45); transform: translateY(-1px); }
+        .clients-page .btn-primary:hover { box-shadow: 0 6px 20px rgba(0, 87, 255, 0.36); transform: translateY(-1px); }
+
+        .clients-page .btn-secondary {
+          background: var(--bg-elevated);
+          color: var(--text-primary);
+          border-color: var(--border-secondary);
+        }
+        .clients-page .btn-secondary:hover { background: var(--bg-tertiary); border-color: rgba(0, 87, 255, 0.35); transform: translateY(-1px); }
 
         .clients-page .btn-ghost {
           background: transparent;

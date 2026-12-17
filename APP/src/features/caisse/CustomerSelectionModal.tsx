@@ -133,7 +133,7 @@ export function CustomerSelectionModal({ language, selectedCustomer, onSelect, o
     };
 
     return (
-        <div className="customer-modal-overlay" onClick={onClose}>
+        <div className="customer-modal-overlay">
             <div className="customer-modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={t.title}>
                 <div className="modal-header">
                     <h3>{t.title}</h3>

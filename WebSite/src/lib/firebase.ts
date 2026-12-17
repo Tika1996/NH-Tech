@@ -1,11 +1,6 @@
 import { initializeApp } from 'firebase/app';
-import { getFirestore, collection, getDocs, addDoc, setDoc, doc, query, where, Timestamp, getDoc, orderBy, limit } from 'firebase/firestore';
-import { getAuth, signInAnonymously, signInWithEmailAndPassword, createUserWithEmailAndPassword } from 'firebase/auth';
-import { generateNextId } from './idGenerator';
+import { getFirestore, collection, getDocs, addDoc, setDoc, doc, Timestamp, getDoc } from 'firebase/firestore';
 
-// Firebase configuration — same project as the management app
-// The management app stores config in localStorage; for the public website, 
-// we use environment variables or fall back to the management app's stored config.
 const firebaseConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY || '',
   authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || '',
@@ -15,10 +10,9 @@ const firebaseConfig = {
   appId: import.meta.env.VITE_FIREBASE_APP_ID || '',
 };
 
-// Try to load from localStorage if env vars are not set (same key as management app)
 function getConfig() {
   if (firebaseConfig.apiKey && firebaseConfig.projectId) return firebaseConfig;
-  
+
   try {
     const stored = localStorage.getItem('nhtech_firebase_config');
     if (stored) {
@@ -26,143 +20,30 @@ function getConfig() {
       if (config.apiKey && config.projectId) return config;
     }
   } catch { /* ignore */ }
-  
-  const raw = firebaseConfig;
+
   return {
-    apiKey: raw.apiKey || 'AIzaSyDemoDummyKeyForAppStartup12345',
-    authDomain: raw.authDomain || 'demo-nhtech.firebaseapp.com',
-    projectId: raw.projectId || 'demo-nhtech',
-    storageBucket: raw.storageBucket || 'demo-nhtech.appspot.com',
-    messagingSenderId: raw.messagingSenderId || '123456789012',
-    appId: raw.appId || '1:123456789012:web:demo1234567890',
+    apiKey: firebaseConfig.apiKey || 'AIzaSyDemoDummyKeyForAppStartup12345',
+    authDomain: firebaseConfig.authDomain || 'demo-nhtech.firebaseapp.com',
+    projectId: firebaseConfig.projectId || 'demo-nhtech',
+    storageBucket: firebaseConfig.storageBucket || 'demo-nhtech.appspot.com',
+    messagingSenderId: firebaseConfig.messagingSenderId || '123456789012',
+    appId: firebaseConfig.appId || '1:123456789012:web:demo1234567890',
   };
+}
+
+function isRealFirebaseConfigured(config: ReturnType<typeof getConfig>): boolean {
+  return !!(
+    config.apiKey &&
+    config.projectId &&
+    config.projectId !== 'demo-nhtech'
+  );
 }
 
 const app = initializeApp(getConfig());
 export const db = getFirestore(app);
-export const auth = getAuth(app);
-
-// Authenticate seamlessly: try public website account first to avoid anonymous auth console errors
-let _authAttempted = false;
-
-export async function ensureAuthenticated() {
-  if (auth.currentUser) return auth.currentUser;
-  if (_authAttempted && !auth.currentUser) return null;
-
-  _authAttempted = true;
-
-  try {
-    const publicEmail = 'public-website@nhtech.com';
-    const publicPass = 'PublicWebsite2026!';
-
-    try {
-      const cred = await signInWithEmailAndPassword(auth, publicEmail, publicPass);
-      return cred.user;
-    } catch (loginErr: any) {
-      const code = loginErr?.code;
-      if (code === 'auth/user-not-found' || code === 'auth/invalid-credential' || code === 'auth/invalid-email' || code === 'auth/wrong-password') {
-        try {
-          const cred = await createUserWithEmailAndPassword(auth, publicEmail, publicPass);
-          return cred.user;
-        } catch { /* ignore */ }
-      }
-    }
-
-    // Try anonymous auth if email auth didn't succeed
-    try {
-      const cred = await signInAnonymously(auth);
-      return cred.user;
-    } catch { /* ignore anonymous auth disabled */ }
-  } catch { /* ignore */ }
-
-  return null;
-}
-
-// Initial trigger
-ensureAuthenticated();
 
 // ============================================================
-// READ: Get published formations
-// ============================================================
-export interface FormationCategoryObj {
-  fr: string;
-  ar: string;
-  en?: string;
-}
-
-export interface Formation {
-  id: string;
-  name: { fr: string; ar: string; en?: string };
-  description: { fr: string; ar: string; en?: string };
-  category: FormationCategoryObj | string;
-  price: number;
-  duration: number;
-  level: 'beginner' | 'intermediate' | 'advanced';
-  type: 'presentiel' | 'online' | 'hybrid';
-  image?: string;
-  objectives: { fr: string[]; ar: string[]; en?: string[] };
-  curriculum: { fr: CurriculumModule[]; ar: CurriculumModule[]; en?: CurriculumModule[] };
-  prerequisites: { fr: string[]; ar: string[]; en?: string[] };
-  targetAudience: { fr: string[]; ar: string[]; en?: string[] };
-  isActive: boolean;
-  publishedOnWebsite: boolean;
-}
-
-export function getCategoryLabel(category: any, lang: string): string {
-  if (!category) return '';
-  if (typeof category === 'object') {
-    return category[lang as 'fr' | 'ar' | 'en'] || category.fr || category.ar || category.en || '';
-  }
-  return String(category);
-}
-
-export interface CurriculumModule {
-  title: string;
-  items: string[];
-}
-
-// ============================================================
-// READ: Laptops & PCs Catalog
-// ============================================================
-
-export async function syncPendingWebReservations() {
-  try {
-    const stored = localStorage.getItem('qalbi_website_reservations');
-    if (!stored) return;
-    const items = JSON.parse(stored);
-    if (!Array.isArray(items) || items.length === 0) return;
-
-    await ensureAuthenticated();
-
-    const remaining = [];
-    for (const item of items) {
-      const docId = item.id || item.trackingCode || ('WEB-RDV-' + Math.floor(100000 + Math.random() * 900000));
-      try {
-        await setDoc(doc(db, 'reservations', docId), {
-          ...item,
-          createdAt: Timestamp.now(),
-        });
-        console.log('[FIREBASE] Synced local reservation to Cloud:', docId);
-      } catch (err) {
-        remaining.push(item);
-      }
-    }
-
-    if (remaining.length === 0) {
-      localStorage.removeItem('qalbi_website_reservations');
-    } else {
-      localStorage.setItem('qalbi_website_reservations', JSON.stringify(remaining));
-    }
-  } catch (e) {
-    console.warn('Failed to sync pending web reservations:', e);
-  }
-}
-
-// Auto-run background sync on load
-syncPendingWebReservations();
-
-// ============================================================
-// READ: Get published LAPTOPS from management app
+// CATALOG TYPES (Sanitized public projections — no purchasePrice)
 // ============================================================
 export interface WebsiteLaptop {
   id: string;
@@ -170,7 +51,6 @@ export interface WebsiteLaptop {
   brand: string;
   category: string;
   price: number;
-  purchasePrice?: number;
   stock: number;
   specs: {
     cpu: string;
@@ -187,110 +67,24 @@ export interface WebsiteLaptop {
   publishedOnWebsite: boolean;
 }
 
-const DEMO_LAPTOPS: WebsiteLaptop[] = [
-  {
-    id: 'laptop-1',
-    name: { fr: 'HP ZBook Firefly 15 G10', ar: 'HP ZBook Firefly 15 G10' },
-    brand: 'HP',
-    category: 'Workstation',
-    price: 435000,
-    stock: 5,
-    specs: {
-      cpu: 'Intel Core i7 13e gén (1355U)',
-      ram: '32 GB DDR5 (5200 MHz)',
-      ssd: '512 GB SSD NVMe M.2 PCIe',
-      gpu: 'NVIDIA T550 4GB GDDR6',
-      screen: '15.6" FHD 1920x1080 Anti-glare'
-    },
-    condition: 'Neuf',
-    warrantyMonths: 12,
-    image: 'https://images.unsplash.com/photo-1603302576837-37561b2e2302?w=800',
-    publishedOnWebsite: true
-  },
-  {
-    id: 'laptop-2',
-    name: { fr: 'ASUS ROG Strix G16 RTX 4060', ar: 'ASUS ROG Strix G16 RTX 4060' },
-    brand: 'ASUS',
-    category: 'Gaming High-End',
-    price: 245000,
-    stock: 3,
-    specs: {
-      cpu: 'Intel Core i7-13650HX',
-      ram: '16 GB DDR5 4800MHz',
-      ssd: '512 GB SSD M.2 NVMe',
-      gpu: 'NVIDIA RTX 4060 8GB GDDR6',
-      screen: '16" FHD+ 165Hz IPS'
-    },
-    condition: 'Neuf',
-    warrantyMonths: 12,
-    image: 'https://images.unsplash.com/photo-1588872657578-7efd1f1555ed?w=800',
-    publishedOnWebsite: true
-  },
-  {
-    id: 'laptop-3',
-    name: { fr: 'Lenovo ThinkPad X1 Carbon Gen 10', ar: 'Lenovo ThinkPad X1 Carbon Gen 10' },
-    brand: 'Lenovo',
-    category: 'Ultrabook',
-    price: 189000,
-    stock: 4,
-    specs: {
-      cpu: 'Intel Core i7-1260P EVO',
-      ram: '16 GB LPDDR5 5200MHz',
-      ssd: '1 TB SSD NVMe PCIe Gen4',
-      gpu: 'Intel Iris Xe Graphics',
-      screen: '14" 2.8K OLED WPXA'
-    },
-    condition: 'Neuf',
-    warrantyMonths: 12,
-    image: 'https://images.unsplash.com/photo-1541807084-5c52b6b3adef?w=800',
-    publishedOnWebsite: true
-  }
-];
-
-const DEMO_PIECES: WebsitePiece[] = [
-  {
-    id: 'piece-1',
-    name: 'NVIDIA GeForce RTX 4080 Super 16GB GDDR6X',
-    ref: 'RTX-4080S-16G',
-    category: 'gpu',
-    categoryLabel: 'Carte Graphique (GPU)',
-    brand: 'NVIDIA',
-    price: 215000,
-    stock: 4,
-    specsShort: '16GB GDDR6X • DLSS 3.5 • Ray Tracing',
-    image: 'https://images.unsplash.com/photo-1591488320449-011701bb6704?w=600',
-    publishedOnWebsite: true
-  },
-  {
-    id: 'piece-2',
-    name: 'Corsair Vengeance RGB DDR5 32GB (2x16GB) 6000MHz',
-    ref: 'RAM-DDR5-32G-6000',
-    category: 'ram',
-    categoryLabel: 'Mémoire RAM',
-    brand: 'Corsair',
-    price: 28500,
-    stock: 12,
-    specsShort: '32GB (2x16GB) • DDR5 6000MHz • Dual Channel',
-    image: 'https://images.unsplash.com/photo-1562976540-1502c2145186?w=600',
-    publishedOnWebsite: true
-  },
-  {
-    id: 'piece-3',
-    name: 'Samsung 990 PRO 2TB SSD NVMe M.2 PCIe Gen4',
-    ref: 'SSD-SAMS-990P-2T',
-    category: 'storage',
-    categoryLabel: 'Stockage SSD/HDD',
-    brand: 'Samsung',
-    price: 34000,
-    stock: 8,
-    specsShort: '2TB NVMe M.2 • 7450 MB/s Read',
-    image: 'https://images.unsplash.com/photo-1597872200969-2b65d56bd16b?w=600',
-    publishedOnWebsite: true
-  }
-];
+export interface WebsitePiece {
+  id: string;
+  name: string;
+  ref: string;
+  category: string;
+  categoryLabel: string;
+  brand: string;
+  price: number;
+  stock: number;
+  specsShort: string;
+  image: string;
+  galleryImages?: string[];
+  videoUrl?: string;
+  publishedOnWebsite: boolean;
+}
 
 // ============================================================
-// CACHE: Laptops & Pieces Catalog (10-minute TTL to save 90%+ Firebase reads)
+// CACHE: Laptops & Pieces Catalog (10-minute TTL)
 // ============================================================
 interface CatalogCacheEntry<T> {
   data: T;
@@ -335,11 +129,10 @@ export async function getPublishedLaptops(forceRefresh = false): Promise<Website
 
   try {
     const config = getConfig();
-    if (config.apiKey && config.projectId) {
-      await ensureAuthenticated();
-      const snapshot = await getDocs(collection(db, 'laptops'));
+    if (isRealFirebaseConfigured(config)) {
+      const snapshot = await getDocs(collection(db, 'public_laptops'));
       const results = snapshot.docs
-        .map(doc => ({ id: doc.id, ...doc.data() } as WebsiteLaptop))
+        .map(d => ({ id: d.id, ...d.data() } as WebsiteLaptop))
         .filter(l => l.publishedOnWebsite !== false && (l.stock ?? 0) > 0);
 
       _cachedLaptops = { data: results, timestamp: Date.now() };
@@ -347,29 +140,9 @@ export async function getPublishedLaptops(forceRefresh = false): Promise<Website
       return results;
     }
   } catch (error) {
-    console.warn('[WEBSITE] Error fetching laptops from Firebase:', error);
+    console.warn('[WEBSITE] Error fetching public laptops:', error);
   }
   return [];
-}
-
-// ============================================================
-// READ: Get published PIECES from management app
-// ============================================================
-export interface WebsitePiece {
-  id: string;
-  name: string;
-  ref: string;
-  category: string;
-  categoryLabel: string;
-  brand: string;
-  price: number;
-  purchasePrice?: number;
-  stock: number;
-  specsShort: string;
-  image: string;
-  galleryImages?: string[];
-  videoUrl?: string;
-  publishedOnWebsite: boolean;
 }
 
 export async function getPublishedPieces(forceRefresh = false): Promise<WebsitePiece[]> {
@@ -386,11 +159,10 @@ export async function getPublishedPieces(forceRefresh = false): Promise<WebsiteP
 
   try {
     const config = getConfig();
-    if (config.apiKey && config.projectId) {
-      await ensureAuthenticated();
-      const snapshot = await getDocs(collection(db, 'pieces'));
+    if (isRealFirebaseConfigured(config)) {
+      const snapshot = await getDocs(collection(db, 'public_pieces'));
       const results = snapshot.docs
-        .map(doc => ({ id: doc.id, ...doc.data() } as WebsitePiece))
+        .map(d => ({ id: d.id, ...d.data() } as WebsitePiece))
         .filter(p => p.publishedOnWebsite !== false && (p.stock ?? 0) > 0);
 
       _cachedPieces = { data: results, timestamp: Date.now() };
@@ -398,7 +170,7 @@ export async function getPublishedPieces(forceRefresh = false): Promise<WebsiteP
       return results;
     }
   } catch (error) {
-    console.warn('[WEBSITE] Error fetching pieces from Firebase:', error);
+    console.warn('[WEBSITE] Error fetching public pieces:', error);
   }
   return [];
 }
@@ -433,8 +205,25 @@ export interface WebOrderData {
   notes?: string;
 }
 
+function generateCollisionFreeOrderId(): string {
+  const year = new Date().getFullYear();
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const bytes = new Uint8Array(6);
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < bytes.length; i++) {
+      bytes[i] = Math.floor(Math.random() * 256);
+    }
+  }
+  let suffix = '';
+  for (let i = 0; i < bytes.length; i++) {
+    suffix += alphabet[bytes[i] % alphabet.length];
+  }
+  return `CMD-${year}-${suffix}`;
+}
+
 export async function submitWebOrder(data: WebOrderData): Promise<string> {
-  // Normalize items array
   const orderItems: WebOrderItem[] = data.items && data.items.length > 0
     ? data.items
     : (data.productId ? [{
@@ -449,119 +238,125 @@ export async function submitWebOrder(data: WebOrderData): Promise<string> {
     throw new Error('Votre panier est vide.');
   }
 
-  // Calculate gross total
-  const itemsTotal = orderItems.reduce((s, i) => s + i.unitPrice * i.quantity, 0);
-  const shippingFee = data.shippingFee || 0;
+  const itemsTotal = orderItems.reduce((s, i) => s + Number(i.unitPrice || 0) * Number(i.quantity || 1), 0);
+  const shippingFee = Number(data.shippingFee || 0);
   const totalAmount = itemsTotal + shippingFee;
 
-  let existingOrders: any[] = [];
-  try {
-    const config = getConfig();
-    if (config.apiKey && config.projectId) {
-      await ensureAuthenticated();
-      // Fetch only the 5 most recent orders by ID instead of reading the entire collection
-      const recentOrdersQuery = query(
-        collection(db, 'orders'),
-        orderBy('__name__', 'desc'),
-        limit(5)
-      );
-      const ordersSnap = await getDocs(recentOrdersQuery);
-      existingOrders = ordersSnap.docs.map(d => ({ id: d.id, ...d.data() }));
-    }
-  } catch (e) {
-    console.warn('Orders fetch for ID notice:', e);
-  }
+  const orderId = generateCollisionFreeOrderId();
+  const config = getConfig();
+  const now = new Date();
+  const dateStr = now.toLocaleDateString('fr-FR');
+  const timeStr = now.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
 
-  const orderId = generateNextId(existingOrders, 'CMD', true, 4);
-
-  // 1. Verify stock and reserve in real-time if Firebase is connected
-  try {
-    const config = getConfig();
-    if (config.apiKey && config.projectId) {
-      await ensureAuthenticated();
-
+  // Read-only stock verification against public catalog projections
+  if (isRealFirebaseConfigured(config)) {
+    try {
       for (const item of orderItems) {
         if (!item.productId) continue;
-        const collectionName = item.productType === 'laptop' ? 'laptops' : 'pieces';
-        const docRef = doc(db, collectionName, item.productId);
-        const docSnap = await getDoc(docRef);
+        const collectionName = item.productType === 'laptop' ? 'public_laptops' : 'public_pieces';
+        const docSnap = await getDoc(doc(db, collectionName, item.productId));
 
         if (docSnap.exists()) {
           const productData = docSnap.data();
           const currentStock = Number(productData.stock ?? 0);
-
           if (item.quantity > currentStock) {
             throw new Error(`Rupture de stock pour "${item.productName}" ! Stock disponible: ${currentStock}`);
           }
         }
       }
+    } catch (error: any) {
+      if (error?.message && error.message.includes('Rupture de stock')) {
+        throw error;
+      }
+      console.warn('[WEBSITE] Order stock check notice:', error);
     }
-  } catch (error: any) {
-    if (error?.message && error.message.includes('Rupture de stock')) {
-      throw error;
-    }
-    console.warn('[WEBSITE] Order stock check notice:', error);
   }
 
-  // 2. Prepare Order Document
+  // Strictly match firestore.rules `orders` create schema
   const orderDoc = {
     id: orderId,
-    customerName: data.customerName,
-    customerPhone: data.customerPhone,
-    customerEmail: data.customerEmail || '',
-    customerAddress: data.customerAddress || 'Alger',
-    customerWilaya: data.customerAddress || 'Alger',
+    customerName: data.customerName.trim(),
+    customerPhone: data.customerPhone.trim(),
+    customerEmail: (data.customerEmail || '').trim(),
+    customerAddress: (data.customerAddress || 'Alger').trim(),
+    customerWilaya: (data.customerAddress || 'Alger').trim(),
     items: orderItems,
     shippingFee,
     totalAmount,
-    status: 'pending',
-    source: 'website',
-    notes: data.notes || '',
+    status: 'pending' as const,
+    source: 'website' as const,
+    notes: (data.notes || '').trim(),
+    dateStr,
+    timeStr,
   };
 
-  try {
-    const config = getConfig();
-    if (config.apiKey && config.projectId) {
-      await ensureAuthenticated();
+  if (isRealFirebaseConfigured(config)) {
+    try {
       await setDoc(doc(db, 'orders', orderId), {
         ...orderDoc,
         createdAt: Timestamp.now(),
       });
-
-      // Deduct/reserve stock in real-time for items ordered
-      for (const item of orderItems) {
-        if (!item.productId) continue;
-        const collectionName = item.productType === 'laptop' ? 'laptops' : 'pieces';
-        try {
-          const docRef = doc(db, collectionName, item.productId);
-          const docSnap = await getDoc(docRef);
-          if (docSnap.exists()) {
-            const currentStock = Number(docSnap.data().stock ?? 0);
-            const newStock = Math.max(0, currentStock - item.quantity);
-            await setDoc(docRef, { stock: newStock }, { merge: true });
-            console.log(`[FIREBASE] Stock reserved for ${item.productId}: ${currentStock} -> ${newStock}`);
-          }
-        } catch (stockErr) {
-          console.warn(`[FIREBASE] Stock update notice for ${item.productId}:`, stockErr);
-        }
-      }
-
-      console.log('[FIREBASE] Web order saved:', orderId);
       return orderId;
+    } catch (error) {
+      console.warn('[WEBSITE] Order submission failed, saving locally:', error);
     }
-  } catch (error) {
-    console.warn('[WEBSITE] Order submission failed, saving locally:', error);
   }
 
-  // Local fallback
+  // Local fallback when offline / demo
   const localOrders = JSON.parse(localStorage.getItem('nhtech_website_orders') || '[]');
-  localOrders.push({ ...orderDoc, createdAt: new Date().toISOString() });
+  localOrders.push({ ...orderDoc, createdAt: now.toISOString() });
   localStorage.setItem('nhtech_website_orders', JSON.stringify(localOrders));
   return orderId;
 }
 
 // ============================================================
-// TRACKING: Suivi de Livraison Web
+// WRITE: Contact Message & Newsletter
+// ============================================================
+export interface ContactMessageInput {
+  name: string;
+  email?: string;
+  phone: string;
+  subject: string;
+  message: string;
+}
+
+export async function submitContactMessage(form: ContactMessageInput): Promise<void> {
+  const config = getConfig();
+  if (!isRealFirebaseConfigured(config)) {
+    throw new Error('Firebase non configuré');
+  }
+  const now = new Date();
+  await addDoc(collection(db, 'contact_messages'), {
+    name: form.name.trim(),
+    email: (form.email || '').trim(),
+    phone: form.phone.trim(),
+    subject: (form.subject || 'devis_pc').trim(),
+    message: form.message.trim(),
+    status: 'unread',
+    createdAt: Timestamp.now(),
+    dateStr: now.toLocaleDateString('fr-FR'),
+    timeStr: now.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }),
+  });
+}
+
+export async function subscribeNewsletter(email: string, lang = 'fr'): Promise<void> {
+  const normalized = email.trim().toLowerCase();
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(normalized)) {
+    throw new Error('Adresse email invalide');
+  }
+  const config = getConfig();
+  if (!isRealFirebaseConfigured(config)) {
+    throw new Error('Service indisponible hors connexion');
+  }
+  await addDoc(collection(db, 'newsletter_subscribers'), {
+    email: normalized,
+    lang: (lang || 'fr').slice(0, 10),
+    createdAt: Timestamp.now(),
+  });
+}
+
+// ============================================================
+// TRACKING: Suivi de Livraison Web (reads public_orders/{code} only)
 // ============================================================
 
 export interface TrackingHistoryItem {
@@ -611,71 +406,29 @@ export function maskAddress(address?: string): string {
 export function maskPhone(phone?: string): string {
   if (!phone) return '•• •• •• ••';
   const clean = phone.replace(/\D/g, '');
-  if (clean.length < 8) return '••••••••';
+  if (clean.length < 4) return '••••••••';
+  if (clean.length < 8) return '•••• ' + clean.slice(-4);
   return clean.slice(0, 4) + ' •• •• ' + clean.slice(-2);
 }
 
 export async function trackDeliveryPackage(code: string, phone: string): Promise<TrackingDeliveryResult | null> {
-  const cleanCode = (code || '').trim();
+  const cleanCode = (code || '').trim().toUpperCase();
   const cleanPhone = (phone || '').replace(/\D/g, '');
 
-  if (!cleanCode || !cleanPhone) return null;
-
-  const upperInput = cleanCode.toUpperCase();
+  if (!cleanCode || cleanPhone.length < 4) return null;
 
   try {
     const config = getConfig();
-    if (config.apiKey && config.projectId) {
-      await ensureAuthenticated();
-
-      let foundDoc: any = null;
-
-      // 1. Direct targeted lookup by Document ID (1 single read)
-      try {
-        const directSnap = await getDoc(doc(db, 'orders', upperInput));
-        if (directSnap.exists()) {
-          const data = directSnap.data() || {};
-          const rawPhone = String(data.customerPhone || '').replace(/\D/g, '');
-          if (!cleanPhone || cleanPhone.length < 4 || rawPhone.endsWith(cleanPhone) || cleanPhone.endsWith(rawPhone) || rawPhone.includes(cleanPhone)) {
-            foundDoc = directSnap;
-          }
+    if (isRealFirebaseConfigured(config)) {
+      const directSnap = await getDoc(doc(db, 'public_orders', cleanCode));
+      if (directSnap.exists()) {
+        const data = directSnap.data() || {};
+        const phoneLast4 = String(data.phoneLast4 || '').replace(/\D/g, '');
+        if (!phoneLast4 || !cleanPhone.endsWith(phoneLast4)) {
+          return null;
         }
-      } catch { /* ignore */ }
 
-      // 2. Targeted query by trackingNumber (at most 1 read)
-      if (!foundDoc) {
-        try {
-          const qTrack = query(collection(db, 'orders'), where('trackingNumber', '==', upperInput), limit(1));
-          const snapTrack = await getDocs(qTrack);
-          if (!snapTrack.empty) {
-            const data = snapTrack.docs[0].data() || {};
-            const rawPhone = String(data.customerPhone || '').replace(/\D/g, '');
-            if (!cleanPhone || cleanPhone.length < 4 || rawPhone.endsWith(cleanPhone) || cleanPhone.endsWith(rawPhone) || rawPhone.includes(cleanPhone)) {
-              foundDoc = snapTrack.docs[0];
-            }
-          }
-        } catch { /* ignore */ }
-      }
-
-      // 3. Targeted query by customerPhone (at most 5 reads)
-      if (!foundDoc && cleanPhone && cleanPhone.length >= 6) {
-        try {
-          const qPhone = query(collection(db, 'orders'), where('customerPhone', '==', cleanPhone), limit(5));
-          const snapPhone = await getDocs(qPhone);
-          if (!snapPhone.empty) {
-            foundDoc = snapPhone.docs.find(d => {
-              const docId = d.id.toUpperCase();
-              const storedId = (d.data().id || '').toUpperCase();
-              return docId === upperInput || storedId === upperInput || (upperInput.length >= 4 && (docId.includes(upperInput) || storedId.includes(upperInput)));
-            }) || snapPhone.docs[0];
-          }
-        } catch { /* ignore */ }
-      }
-
-      if (foundDoc) {
-        const data = foundDoc.data();
         const rawStatus = data.status || 'pending';
-
         const statusMap: Record<string, { fr: string; ar: string; color: string }> = {
           pending: { fr: 'Commande reçue — En cours de préparation par l\'équipe NH TECH', ar: 'تم استلام الطلب — تجهيز الطرد', color: '#F59E0B' },
           confirmed: { fr: 'Commande confirmée — En cours d\'emballage & prêt pour expédition', ar: 'تم تأكيد الطلب — قيد التغليف', color: '#3B82F6' },
@@ -686,10 +439,9 @@ export async function trackDeliveryPackage(code: string, phone: string): Promise
         };
 
         const statusInfo = statusMap[rawStatus] || { fr: 'En cours de traitement', ar: 'قيد المعالجة', color: '#3B82F6' };
-        const orderDate = data.dateStr || (data.createdAt?.toDate ? data.createdAt.toDate().toLocaleDateString('fr-FR') : new Date().toLocaleDateString('fr-FR'));
-        const orderTime = data.timeStr || (data.createdAt?.toDate ? data.createdAt.toDate().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : '10:00');
+        const orderDate = data.dateStr || new Date().toLocaleDateString('fr-FR');
+        const orderTime = data.timeStr || '10:00';
 
-        const isStep1Done = true;
         const isStep2Done = ['confirmed', 'shipping', 'delivered'].includes(rawStatus);
         const isStep3Done = ['shipping', 'delivered'].includes(rawStatus);
         const isStep4Done = rawStatus === 'delivered';
@@ -700,7 +452,7 @@ export async function trackDeliveryPackage(code: string, phone: string): Promise
           statusLabel: typeof h.statusLabel === 'object' ? (h.statusLabel?.fr || h.statusLabel?.ar || 'Statut') : (h.statusLabel || 'Statut'),
           dateStr: h.dateStr || orderDate,
           timeStr: h.timeStr || orderTime,
-          note: h.note || h.trackingNumber || '',
+          note: h.note || '',
           completed: true,
         })) : [
           {
@@ -708,7 +460,7 @@ export async function trackDeliveryPackage(code: string, phone: string): Promise
             statusLabel: 'Commande reçue & enregistrée par le système',
             dateStr: orderDate,
             timeStr: orderTime,
-            completed: isStep1Done,
+            completed: true,
           },
           {
             status: 'confirmed',
@@ -722,7 +474,6 @@ export async function trackDeliveryPackage(code: string, phone: string): Promise
             statusLabel: `Expédiée avec le transporteur (${data.shippingCompany || 'Yalidine Express'})`,
             dateStr: isStep3Done ? orderDate : 'En attente',
             timeStr: isStep3Done ? orderTime : '',
-            note: data.trackingNumber ? `Transporteur: ${data.shippingCompany || 'Express'}` : undefined,
             completed: isStep3Done,
           },
           {
@@ -734,19 +485,18 @@ export async function trackDeliveryPackage(code: string, phone: string): Promise
           },
         ];
 
+        const firstItem = Array.isArray(data.items) && data.items.length > 0 ? data.items[0] : null;
         return {
-          id: data.id || foundDoc.id,
+          id: data.id || directSnap.id,
           customerName: 'Client Confidentiel 🔒',
-          customerPhone: maskPhone(data.customerPhone),
-          customerAddress: maskAddress(data.customerAddress || data.address || data.wilaya),
-          wilaya: data.wilaya || '',
-          commune: data.commune || '',
-          productName: data.productName || data.items?.[0]?.name || 'Article Informatique NH TECH',
-          quantity: data.quantity || data.items?.[0]?.quantity || 1,
-          unitPrice: data.unitPrice || data.items?.[0]?.price || data.totalAmount || 0,
+          customerPhone: maskPhone(cleanPhone),
+          customerAddress: data.maskedAddress || 'Zone confidentielle 🔒',
+          productName: data.productName || firstItem?.productName || firstItem?.name || 'Article Informatique NH TECH',
+          quantity: data.quantity || firstItem?.quantity || 1,
+          unitPrice: data.unitPrice || firstItem?.unitPrice || firstItem?.price || data.totalAmount || 0,
           totalAmount: data.totalAmount || 0,
           trackingNumber: 'Masqué par sécurité 🔒',
-          shippingCompany: data.shippingCompany || data.carrier || 'Yalidine Express',
+          shippingCompany: data.shippingCompany || 'Yalidine Express',
           shippingType: data.shippingType || 'Livraison à Domicile',
           status: rawStatus,
           statusLabel: statusInfo.fr,
@@ -760,7 +510,7 @@ export async function trackDeliveryPackage(code: string, phone: string): Promise
     console.warn('[WEBSITE] Delivery tracking fetch error:', err);
   }
 
-  // Also check local stored website orders if offline
+  // Also check local stored website orders if offline / just submitted locally
   try {
     const stored = localStorage.getItem('nhtech_website_orders');
     if (stored) {
@@ -769,22 +519,22 @@ export async function trackDeliveryPackage(code: string, phone: string): Promise
         const found = localOrders.find((o: any) => {
           const docId = (o.id || '').toUpperCase();
           const rawPhone = String(o.customerPhone || '').replace(/\D/g, '');
-          const codeMatch = docId === upperInput || (upperInput.length >= 4 && docId.includes(upperInput));
-          const phoneMatch = cleanPhone.length >= 6 && (rawPhone.endsWith(cleanPhone) || cleanPhone.endsWith(rawPhone));
+          const codeMatch = docId === cleanCode;
+          const phoneMatch = rawPhone.length >= 4 && (rawPhone.endsWith(cleanPhone) || cleanPhone.endsWith(rawPhone.slice(-4)));
           return codeMatch && phoneMatch;
         });
 
         if (found) {
           const orderDate = found.dateStr || new Date().toLocaleDateString('fr-FR');
           return {
-            id: found.id || upperInput,
+            id: found.id || cleanCode,
             customerName: 'Client Confidentiel 🔒',
             customerPhone: maskPhone(found.customerPhone),
             customerAddress: maskAddress(found.customerAddress || found.wilaya),
             wilaya: found.wilaya || '',
-            productName: found.items?.[0]?.productName || 'Article NH TECH',
+            productName: found.items?.[0]?.productName || found.items?.[0]?.name || 'Article NH TECH',
             quantity: found.items?.[0]?.quantity || 1,
-            unitPrice: found.items?.[0]?.unitPrice || 0,
+            unitPrice: found.items?.[0]?.unitPrice || found.items?.[0]?.price || 0,
             totalAmount: found.totalAmount || 0,
             trackingNumber: 'Masqué par sécurité 🔒',
             shippingCompany: 'Yalidine Express',
@@ -794,26 +544,26 @@ export async function trackDeliveryPackage(code: string, phone: string): Promise
             statusColor: '#F59E0B',
             dateStr: orderDate,
             history: [
-              { status: 'pending', statusLabel: 'Commande enregistrée & en attente de confirmation', dateStr: orderDate, timeStr: '10:00', completed: true }
+              { status: 'pending', statusLabel: 'Commande enregistrée & en attente de confirmation', dateStr: orderDate, timeStr: found.timeStr || '10:00', completed: true }
             ]
           };
         }
       }
     }
-  } catch { }
+  } catch { /* ignore */ }
 
-  // Strictly return null if not found in database!
   return null;
 }
 
 // ============================================================
-// TRACKING: Suivi de Réparation / SAV
+// TRACKING: Suivi de Réparation / SAV (reads public_repairs/{code} only)
 // ============================================================
 
 export interface TrackingRepairResult {
   id: string;
   status: string;
   statusLabel: string;
+  statusLabelAr?: string;
   statusColor: string;
   deviceBrand: string;
   deviceModel: string;
@@ -840,70 +590,34 @@ const REPAIR_STATUS_MAP: Record<string, { fr: string; ar: string; color: string 
 };
 
 export async function trackRepair(code: string, phone: string): Promise<TrackingRepairResult | null> {
-  const cleanCode = (code || '').trim().toUpperCase();
+  const rawTrimmed = (code || '').trim();
+  const cleanCode = rawTrimmed.toUpperCase();
   const cleanPhone = (phone || '').replace(/\D/g, '');
 
-  if (!cleanCode || !cleanPhone) return null;
+  if (!cleanCode) return null;
 
   try {
     const config = getConfig();
-    if (config.apiKey && config.projectId) {
-      await ensureAuthenticated();
-
-      let foundDoc: any = null;
-
-      // 1. Direct targeted lookup by Document ID (1 single read)
-      try {
-        const directSnap = await getDoc(doc(db, 'repairs', cleanCode));
-        if (directSnap.exists()) {
-          const data = directSnap.data() || {};
-          const rawPhone = String(data.customerPhone || '').replace(/\D/g, '');
-          if (!cleanPhone || cleanPhone.length < 4 || rawPhone.endsWith(cleanPhone) || cleanPhone.endsWith(rawPhone) || rawPhone.includes(cleanPhone)) {
-            foundDoc = directSnap;
-          }
+    if (isRealFirebaseConfigured(config)) {
+      let directSnap = await getDoc(doc(db, 'public_repairs', cleanCode));
+      if (!directSnap.exists() && rawTrimmed && rawTrimmed !== cleanCode) {
+        directSnap = await getDoc(doc(db, 'public_repairs', rawTrimmed));
+      }
+      if (directSnap.exists()) {
+        const data = directSnap.data() || {};
+        const phoneLast4 = String(data.phoneLast4 || '').replace(/\D/g, '');
+        if (phoneLast4 && (cleanPhone.length < 4 || !cleanPhone.endsWith(phoneLast4))) {
+          return null;
         }
-      } catch { /* ignore */ }
 
-      // 2. Targeted query by trackingCode (at most 1 read)
-      if (!foundDoc) {
-        try {
-          const qTrack = query(collection(db, 'repairs'), where('trackingCode', '==', cleanCode), limit(1));
-          const snapTrack = await getDocs(qTrack);
-          if (!snapTrack.empty) {
-            const data = snapTrack.docs[0].data() || {};
-            const rawPhone = String(data.customerPhone || '').replace(/\D/g, '');
-            if (!cleanPhone || cleanPhone.length < 4 || rawPhone.endsWith(cleanPhone) || cleanPhone.endsWith(rawPhone) || rawPhone.includes(cleanPhone)) {
-              foundDoc = snapTrack.docs[0];
-            }
-          }
-        } catch { /* ignore */ }
-      }
-
-      // 3. Targeted query by customerPhone (at most 5 reads)
-      if (!foundDoc && cleanPhone && cleanPhone.length >= 6) {
-        try {
-          const qPhone = query(collection(db, 'repairs'), where('customerPhone', '==', cleanPhone), limit(5));
-          const snapPhone = await getDocs(qPhone);
-          if (!snapPhone.empty) {
-            foundDoc = snapPhone.docs.find(d => {
-              const docId = d.id.toUpperCase();
-              const storedId = (d.data().id || '').toUpperCase();
-              const trCode = (d.data().trackingCode || '').toUpperCase();
-              return docId === cleanCode || storedId === cleanCode || trCode === cleanCode || (cleanCode.length >= 4 && (docId.includes(cleanCode) || storedId.includes(cleanCode) || trCode.includes(cleanCode)));
-            }) || snapPhone.docs[0];
-          }
-        } catch { /* ignore */ }
-      }
-
-      if (foundDoc) {
-        const data = foundDoc.data();
         const rawStatus = data.status || 'deposited';
         const statusInfo = REPAIR_STATUS_MAP[rawStatus] || { fr: 'En cours de traitement', ar: 'قيد المعالجة', color: '#3B82F6' };
 
         return {
-          id: data.id || foundDoc.id,
+          id: data.id || directSnap.id,
           status: rawStatus,
           statusLabel: statusInfo.fr,
+          statusLabelAr: statusInfo.ar,
           statusColor: statusInfo.color,
           deviceBrand: data.deviceBrand || '',
           deviceModel: data.deviceModel || '',
@@ -919,6 +633,5 @@ export async function trackRepair(code: string, phone: string): Promise<Tracking
     console.warn('[WEBSITE] Repair tracking fetch error:', err);
   }
 
-  // Strictly return null if not found in database!
   return null;
 }

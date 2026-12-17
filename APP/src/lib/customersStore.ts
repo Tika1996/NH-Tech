@@ -8,7 +8,8 @@ export interface Customer {
   phone: string;
   email: string;
   address: string;
-  type: 'particulier' | 'revendeur' | 'entreprise' | 'web';
+  type: 'particulier' | 'revendeur' | 'entreprise' | 'web' | 'fournisseur';
+  isSupplier?: boolean;
   source?: 'magasin' | 'website';
   notes: string;
   totalSpent: number;
@@ -69,6 +70,7 @@ export async function loadCustomersFromFirebase(): Promise<Customer[]> {
             email: c.email || '',
             address: c.address || '',
             type: c.type || 'particulier',
+            isSupplier: c.isSupplier ?? c.type === 'fournisseur',
             source: c.source || 'magasin',
             notes: c.notes || '',
             totalSpent: typeof c.totalSpent === 'number' ? c.totalSpent : (Number(c.totalSpent) || 0),
@@ -183,6 +185,7 @@ export async function loadCustomersFromFirebase(): Promise<Customer[]> {
         email: c.email || '',
         address: c.address || '',
         type: c.type || 'particulier',
+        isSupplier: c.isSupplier ?? c.type === 'fournisseur',
         source: c.source || 'magasin',
         notes: c.notes || '',
         totalSpent: typeof c.totalSpent === 'number' ? c.totalSpent : (Number(c.totalSpent) || 0),
@@ -217,6 +220,7 @@ export function addCustomer(customerData: Omit<Customer, 'id' | 'createdAt'>): C
     email: customerData.email || '',
     address: customerData.address || '',
     type: customerData.type || 'particulier',
+    isSupplier: customerData.isSupplier ?? customerData.type === 'fournisseur',
     source: customerData.source || 'magasin',
     notes: customerData.notes || '',
     totalSpent: typeof customerData.totalSpent === 'number' ? customerData.totalSpent : 0,
@@ -305,6 +309,42 @@ export function searchCustomerSuggestions(query: string): Customer[] {
   }).slice(0, 5);
 }
 
+export function ensureSupplierPartner(info: {
+  name: string;
+  phone?: string;
+  address?: string;
+}): Customer {
+  const trimmedName = info.name.trim();
+  const cleanPhone = (info.phone || '').trim();
+  const existing =
+    (cleanPhone ? findMatchingCustomer(cleanPhone) : null) ||
+    findMatchingCustomer(trimmedName);
+
+  if (existing) {
+    const patch: Partial<Customer> = {};
+    if (!existing.isSupplier) patch.isSupplier = true;
+    if (cleanPhone && !existing.phone) patch.phone = cleanPhone;
+    if (info.address && !existing.address) patch.address = info.address;
+    if (Object.keys(patch).length > 0) {
+      updateCustomer(existing.id, patch);
+    }
+    return { ...existing, ...patch, isSupplier: true };
+  }
+
+  return addCustomer({
+    name: trimmedName,
+    phone: cleanPhone,
+    email: '',
+    address: info.address || 'Alger',
+    type: 'fournisseur',
+    isSupplier: true,
+    source: 'magasin',
+    notes: "Fournisseur créé lors d'un ajout de stock",
+    totalSpent: 0,
+    purchaseCount: 0,
+  });
+}
+
 /**
  * Register or update customer when a sale is validated in POS
  */
@@ -312,13 +352,13 @@ export function recordSaleCustomer(info: {
   customerName: string;
   customerPhone?: string;
   customerAddress?: string;
-  customerType?: 'particulier' | 'revendeur' | 'entreprise' | 'web';
+  customerType?: 'particulier' | 'revendeur' | 'entreprise' | 'web' | 'fournisseur';
   source?: 'magasin' | 'website';
   saleTotalDZD: number;
-}): Customer {
+}): Customer | null {
   const trimmedName = info.customerName.trim();
   if (!trimmedName || trimmedName.toLowerCase() === 'client comptoir') {
-    return null as any;
+    return null;
   }
 
   const existing = findMatchingCustomer(trimmedName) || (info.customerPhone ? findMatchingCustomer(info.customerPhone) : null);

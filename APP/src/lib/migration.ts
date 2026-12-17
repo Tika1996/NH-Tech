@@ -9,21 +9,20 @@ import { isFirebaseConfigured, firebaseConfig } from './config';
 
 // Collections to sync
 const COLLECTIONS = [
-    'products',
-    'services',
+    'laptops',
+    'pieces',
+    'repairs',
+    'orders',
+    'invoices',
     'customers',
     'staff',
     'transactions',
     'stockMovements',
     'settings',
-    'reservations',
     'attendance',
     'leaves',
-    'inscriptions',
-    'locations',
     'hrTasks',
-    'sessions',
-    'materialMovements'
+    'partnerTransactions'
 ] as const;
 
 let syncInProgress = false;
@@ -130,7 +129,7 @@ export async function migrateLocalAccounts(): Promise<{ migrated: number; errors
                     removeOfflineCredentials(offlineUser.email);
                     // Create new entry with updated email
                     if (password) {
-                        saveOfflineCredentials({
+                        await saveOfflineCredentials({
                             uid: offlineUser.staffId || staffRecord.id,
                             email: staffRecord.email,
                             displayName: staffRecord.name || offlineUser.displayName,

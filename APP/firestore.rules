@@ -1,132 +1,377 @@
 rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model (NH TECH ERP + Public Website Architecture)
+// ===============================================================
+//
+// Collection: staff/{staffId}
+//   - authUid: string (immutable for non-admin self-updates)
+//   - role: string ('admin' | 'manager' | 'staff', immutable for self-updates)
+//   - isActive: bool (immutable for self-updates)
+//   - isDeleted: bool (optional, immutable for self-updates)
+//   - email, name, phone, pin, commissionRate, mustChangePassword, createdAt, updatedAt
+//
+// Collection: public_laptops/{id} & public_pieces/{id}
+//   - Sanitized public catalog projections (MUST NEVER contain 'purchasePrice')
+//
+// Collection: public_repairs/{code} & public_orders/{orderId}
+//   - Sanitized tracking projections (single-doc `get` only; no public `list`)
+//
+// Collection: orders/{orderId}
+//   - Website public create restricted to status == 'pending', source == 'website',
+//     strict allowlisted keys, string/list/number/timestamp bounds.
+//   - Full read/update by active staff; delete by manager/admin only.
+//
+// Collection: contact_messages/{msgId}
+//   - Website public create restricted to status == 'unread', strict allowlisted keys,
+//     length bounds, createdAt timestamp.
+//   - Read/update by active staff; delete by manager/admin only.
+//
+// Collection: newsletter_subscribers/{subId}
+//   - Public create restricted to valid email, optional lang (<= 10), createdAt timestamp.
+//   - Read/delete by manager/admin only; update forbidden.
+//
+// Collection: roles/{id}, user_permissions/{id}, settings/{id}, system_settings/{id}
+//   - Read by active staff; write by admin only.
+//
+// Collection: auditLogs/{logId}
+//   - Append-only by active staff; read by manager/admin; update/delete forbidden.
+//
+// Collections (Internal ERP Operational):
+//   laptops, pieces, repairs, customers, invoices, transactions,
+//   transactions_laptops, transactions_pieces, stockMovements, cashSessions,
+//   zReports, attendance, leaves, hrTasks, products, services,
+//   partnerTransactions
+//   - Read/create/update by active staff; delete by manager/admin only.
+//
+// ===============================================================
+
 service cloud.firestore {
   match /databases/{database}/documents {
-    
-    // ============================================================
+
+    // ===============================================================
     // HELPER FUNCTIONS
-    // ============================================================
-    
-    // Vérifie si l'utilisateur est authentifié
-    function isAuthenticated() {
+    // ===============================================================
+
+    function isSignedIn() {
       return request.auth != null;
     }
-    
-    // Récupère le document staff de l'utilisateur connecté
+
+    function staffPath() {
+      return /databases/$(database)/documents/staff/$(request.auth.uid);
+    }
+
+    function staffExists() {
+      return isSignedIn() && exists(staffPath());
+    }
+
     function getStaffData() {
-      return get(/databases/$(database)/documents/staff/$(request.auth.uid)).data;
+      return get(staffPath()).data;
     }
-    
-    // Vérifie si l'utilisateur a un rôle spécifique
-    function hasRole(role) {
-      return isAuthenticated() && 
-             exists(/databases/$(database)/documents/staff/$(request.auth.uid)) &&
-             getStaffData().role == role;
+
+    function isActiveStaff() {
+      return staffExists() &&
+             ('isActive' in getStaffData()) &&
+             getStaffData().isActive == true &&
+             (!('isDeleted' in getStaffData()) || getStaffData().isDeleted != true);
     }
-    
-    // Vérifie si l'utilisateur est admin
+
     function isAdmin() {
-      return hasRole('admin');
+      return isActiveStaff() &&
+             ('role' in getStaffData()) &&
+             getStaffData().role == 'admin';
     }
-    
-    // Vérifie si l'utilisateur est manager ou admin
+
     function isManagerOrAdmin() {
-      return isAuthenticated() && 
-             exists(/databases/$(database)/documents/staff/$(request.auth.uid)) &&
+      return isActiveStaff() &&
+             ('role' in getStaffData()) &&
              getStaffData().role in ['admin', 'manager'];
     }
-    
-    // Vérifie si le compte utilisateur est actif
-    function isActive() {
-      return isAuthenticated() && 
-             exists(/databases/$(database)/documents/staff/$(request.auth.uid)) &&
-             getStaffData().isActive == true;
+
+    function validString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
     }
-    
-    // ============================================================
-    // STAFF COLLECTION
-    // ============================================================
+
+    function optionalString(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    // ===============================================================
+    // DOMAIN VALIDATORS (Public Website Submissions)
+    // ===============================================================
+
+    function isValidPublicOrder(data) {
+      return data.keys().hasOnly([
+               'id', 'customerName', 'customerPhone', 'customerEmail',
+               'customerAddress', 'customerWilaya', 'items', 'shippingFee',
+               'totalAmount', 'status', 'source', 'notes', 'dateStr',
+               'timeStr', 'createdAt'
+             ]) &&
+             data.keys().hasAll([
+               'customerName', 'customerPhone', 'items', 'totalAmount',
+               'status', 'source', 'createdAt'
+             ]) &&
+             data.status == 'pending' &&
+             data.source == 'website' &&
+             validString(data.customerName, 2, 120) &&
+             validString(data.customerPhone, 6, 30) &&
+             data.items is list &&
+             data.items.size() >= 1 &&
+             data.items.size() <= 50 &&
+             data.totalAmount is number &&
+             data.totalAmount >= 0 &&
+             data.totalAmount <= 100000000 &&
+             (!('shippingFee' in data) || (data.shippingFee is number && data.shippingFee >= 0 && data.shippingFee <= 100000000)) &&
+             optionalString(data, 'id', 64) &&
+             optionalString(data, 'customerEmail', 150) &&
+             optionalString(data, 'customerAddress', 300) &&
+             optionalString(data, 'customerWilaya', 120) &&
+             optionalString(data, 'notes', 1000) &&
+             optionalString(data, 'dateStr', 30) &&
+             optionalString(data, 'timeStr', 20) &&
+             data.createdAt is timestamp;
+    }
+
+    function isValidContactMessage(data) {
+      return data.keys().hasOnly([
+               'name', 'email', 'phone', 'subject', 'message',
+               'status', 'createdAt', 'dateStr', 'timeStr'
+             ]) &&
+             data.keys().hasAll([
+               'name', 'phone', 'message', 'status', 'createdAt'
+             ]) &&
+             data.status == 'unread' &&
+             validString(data.name, 2, 120) &&
+             validString(data.phone, 6, 30) &&
+             validString(data.message, 2, 3000) &&
+             optionalString(data, 'subject', 100) &&
+             optionalString(data, 'email', 150) &&
+             optionalString(data, 'dateStr', 30) &&
+             optionalString(data, 'timeStr', 20) &&
+             data.createdAt is timestamp;
+    }
+
+    function isValidNewsletterSubscriber(data) {
+      return data.keys().hasOnly(['email', 'lang', 'createdAt']) &&
+             data.keys().hasAll(['email', 'createdAt']) &&
+             data.email is string &&
+             data.email.size() >= 5 &&
+             data.email.size() <= 150 &&
+             data.email.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$') &&
+             optionalString(data, 'lang', 10) &&
+             data.createdAt is timestamp;
+    }
+
+    // ===============================================================
+    // PUBLIC CATALOG PROJECTIONS
+    // ===============================================================
+
+    match /public_laptops/{id} {
+      allow read: if true;
+      allow create, update: if isActiveStaff() && !('purchasePrice' in request.resource.data);
+      allow delete: if isActiveStaff();
+    }
+
+    match /public_pieces/{id} {
+      allow read: if true;
+      allow create, update: if isActiveStaff() && !('purchasePrice' in request.resource.data);
+      allow delete: if isActiveStaff();
+    }
+
+    // ===============================================================
+    // PUBLIC TRACKING PROJECTIONS (Single-doc lookup only, no public list)
+    // ===============================================================
+
+    match /public_repairs/{code} {
+      allow get: if true;
+      allow list: if isActiveStaff();
+      allow write: if isActiveStaff();
+    }
+
+    match /public_orders/{orderId} {
+      allow get: if true;
+      allow list: if isActiveStaff();
+      allow write: if isActiveStaff();
+    }
+
+    // ===============================================================
+    // ORDERS (Public website submission + ERP management)
+    // ===============================================================
+
+    match /orders/{orderId} {
+      allow read, update: if isActiveStaff();
+      allow delete: if isManagerOrAdmin();
+      allow create: if isActiveStaff() || isValidPublicOrder(request.resource.data);
+    }
+
+    // ===============================================================
+    // CONTACT MESSAGES
+    // ===============================================================
+
+    match /contact_messages/{msgId} {
+      allow read, update: if isActiveStaff();
+      allow delete: if isManagerOrAdmin();
+      allow create: if isValidContactMessage(request.resource.data);
+    }
+
+    // ===============================================================
+    // NEWSLETTER SUBSCRIBERS
+    // ===============================================================
+
+    match /newsletter_subscribers/{subId} {
+      allow read, delete: if isManagerOrAdmin();
+      allow update: if false;
+      allow create: if isValidNewsletterSubscriber(request.resource.data);
+    }
+
+    // ===============================================================
+    // STAFF & RBAC COLLECTIONS
+    // ===============================================================
+
     match /staff/{staffId} {
-      allow read, write: if isAuthenticated();
+      allow read: if isActiveStaff() || (isSignedIn() && request.auth.uid == staffId);
+      allow create: if isAdmin() || (
+        isSignedIn() &&
+        request.auth.uid == staffId &&
+        !exists(/databases/$(database)/documents/staff/$(staffId)) &&
+        ('role' in request.resource.data) &&
+        request.resource.data.role == 'staff' &&
+        ('isActive' in request.resource.data) &&
+        request.resource.data.isActive == true
+      );
+      allow update: if isAdmin() || (
+        isActiveStaff() &&
+        request.auth.uid == staffId &&
+        !request.resource.data.diff(resource.data).affectedKeys().hasAny(['role', 'isActive', 'isDeleted', 'authUid'])
+      );
+      allow delete: if isAdmin();
     }
-    
-    // ============================================================
-    // SERVICES COLLECTION
-    // ============================================================
-    match /services/{serviceId} {
-      allow read, write: if isAuthenticated();
+
+    match /roles/{id} {
+      allow read: if isActiveStaff();
+      allow write: if isAdmin();
     }
-    
-    // ============================================================
-    // PRODUCTS COLLECTION
-    // ============================================================
-    match /products/{productId} {
-      allow read, write: if isAuthenticated();
+
+    match /user_permissions/{id} {
+      allow read: if isActiveStaff();
+      allow write: if isAdmin();
     }
-    
-    // ============================================================
-    // CUSTOMERS COLLECTION
-    // ============================================================
-    match /customers/{customerId} {
-      allow read, write: if isAuthenticated();
+
+    match /settings/{id} {
+      allow read: if isActiveStaff();
+      allow write: if isAdmin();
     }
-    
-    // ============================================================
-    // RESERVATIONS COLLECTION
-    // ============================================================
-    match /reservations/{reservationId} {
-      allow create: if true;
-      allow read, update, delete: if isAuthenticated();
+
+    match /system_settings/{id} {
+      allow read: if isActiveStaff();
+      allow write: if isAdmin();
     }
-    
-    // ============================================================
-    // INSCRIPTIONS COLLECTION
-    // ============================================================
-    match /inscriptions/{inscriptionId} {
-      allow create: if true;
-      allow read, update, delete: if isAuthenticated();
+
+    // ===============================================================
+    // AUDIT LOGS (Append-only for active staff)
+    // ===============================================================
+
+    match /auditLogs/{logId} {
+      allow read: if isManagerOrAdmin();
+      allow create: if isActiveStaff();
+      allow update, delete: if false;
     }
-    
-    // ============================================================
-    // TRANSACTIONS COLLECTION (POS)
-    // ============================================================
-    match /transactions/{transactionId} {
-      allow read, write: if isAuthenticated();
+
+    // ===============================================================
+    // INTERNAL OPERATIONAL COLLECTIONS (ERP)
+    // ===============================================================
+
+    match /laptops/{id} {
+      allow read, create, update: if isActiveStaff();
+      allow delete: if isManagerOrAdmin();
     }
-    
-    // ============================================================
-    // STOCK MOVEMENTS COLLECTION
-    // ============================================================
-    match /stockMovements/{movementId} {
-      allow read, write: if isAuthenticated();
+
+    match /pieces/{id} {
+      allow read, create, update: if isActiveStaff();
+      allow delete: if isManagerOrAdmin();
     }
-    
-    // ============================================================
-    // CASH SESSIONS COLLECTION
-    // ============================================================
-    match /cashSessions/{sessionId} {
-      allow read, write: if isAuthenticated();
+
+    match /repairs/{id} {
+      allow read, create, update: if isActiveStaff();
+      allow delete: if isManagerOrAdmin();
     }
-    
-    // ============================================================
-    // SETTINGS COLLECTION
-    // ============================================================
-    match /settings/{settingId} {
-      allow read, write: if isAuthenticated();
+
+    match /customers/{id} {
+      allow read, create, update: if isActiveStaff();
+      allow delete: if isManagerOrAdmin();
     }
-    
-    // ============================================================
-    // Z REPORTS COLLECTION
-    // ============================================================
-    match /zReports/{reportId} {
-      allow read, write: if isAuthenticated();
+
+    match /invoices/{id} {
+      allow read, create, update: if isActiveStaff();
+      allow delete: if isManagerOrAdmin();
     }
-    
-    // ============================================================
+
+    match /transactions/{id} {
+      allow read, create, update: if isActiveStaff();
+      allow delete: if isManagerOrAdmin();
+    }
+
+    match /transactions_laptops/{id} {
+      allow read, create, update: if isActiveStaff();
+      allow delete: if isManagerOrAdmin();
+    }
+
+    match /transactions_pieces/{id} {
+      allow read, create, update: if isActiveStaff();
+      allow delete: if isManagerOrAdmin();
+    }
+
+    match /stockMovements/{id} {
+      allow read, create, update: if isActiveStaff();
+      allow delete: if isManagerOrAdmin();
+    }
+
+    match /cashSessions/{id} {
+      allow read, create, update: if isActiveStaff();
+      allow delete: if isManagerOrAdmin();
+    }
+
+    match /zReports/{id} {
+      allow read, create, update: if isActiveStaff();
+      allow delete: if isManagerOrAdmin();
+    }
+
+    match /attendance/{id} {
+      allow read, create, update: if isActiveStaff();
+      allow delete: if isManagerOrAdmin();
+    }
+
+    match /leaves/{id} {
+      allow read, create, update: if isActiveStaff();
+      allow delete: if isManagerOrAdmin();
+    }
+
+    match /hrTasks/{id} {
+      allow read, create, update: if isActiveStaff();
+      allow delete: if isManagerOrAdmin();
+    }
+
+    match /products/{id} {
+      allow read, create, update: if isActiveStaff();
+      allow delete: if isManagerOrAdmin();
+    }
+
+    match /services/{id} {
+      allow read, create, update: if isActiveStaff();
+      allow delete: if isManagerOrAdmin();
+    }
+
+    match /partnerTransactions/{id} {
+      allow read, create, update: if isActiveStaff();
+      allow delete: if isManagerOrAdmin();
+    }
+
+    // ===============================================================
     // DEFAULT DENY
-    // ============================================================
-    // Toute autre collection non listée : autoriser si authentifié
+    // ===============================================================
+
     match /{document=**} {
-      allow read, write: if isAuthenticated();
+      allow read, write: if false;
     }
   }
 }

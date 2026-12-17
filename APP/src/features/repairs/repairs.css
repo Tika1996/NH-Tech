@@ -633,14 +633,17 @@
   color: var(--text-primary, #0f172a);
   border: 1px solid var(--border-secondary, #cbd5e1);
   border-radius: 12px;
-  padding: 10px 20px;
-  font-weight: 700;
-  font-size: 0.85rem;
+  min-height: 42px;
+  padding: 0 18px;
+  font-weight: 600;
+  font-size: 0.88rem;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 8px;
   cursor: pointer;
-  transition: all 0.2s;
+  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+  box-sizing: border-box;
 }
 [data-theme="dark"] .nh-btn-secondary,
 .dark .nh-btn-secondary {
@@ -649,28 +652,34 @@
   border-color: rgba(255, 255, 255, 0.15);
 }
 .nh-btn-secondary:hover {
-  background: rgba(0, 0, 0, 0.05);
+  background: var(--bg-tertiary, rgba(0, 0, 0, 0.04));
+  border-color: rgba(0, 87, 255, 0.35);
+  transform: translateY(-1px);
 }
 
 .nh-btn-primary {
-  background: #0057FF;
+  background: linear-gradient(135deg, #0057FF 0%, #0044CC 100%);
   color: #FFFFFF;
-  border: none;
+  border: 1px solid transparent;
   border-radius: 12px;
-  padding: 10px 22px;
-  font-weight: 800;
+  min-height: 42px;
+  padding: 0 20px;
+  font-weight: 600;
   font-size: 0.88rem;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 8px;
   cursor: pointer;
-  transition: all 0.2s;
+  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
   user-select: none;
+  box-shadow: 0 4px 14px rgba(0, 87, 255, 0.26);
+  box-sizing: border-box;
 }
 .nh-btn-primary:hover:not(:disabled) {
-  background: #0046cd;
+  background: linear-gradient(135deg, #1A6BFF 0%, #0052E6 100%);
   transform: translateY(-1px);
-  box-shadow: 0 4px 15px rgba(0, 87, 255, 0.3);
+  box-shadow: 0 6px 20px rgba(0, 87, 255, 0.36);
 }
 
 /* Keyframes */
@@ -693,21 +702,24 @@
   }
 }
 
-/* Primary Action Button (Matching FacturesPage) */
+/* Primary Action Button (Unified) */
 .btn-primary-action {
   display: inline-flex;
   align-items: center;
-  gap: 9px;
-  padding: 11px 22px;
+  justify-content: center;
+  gap: 8px;
+  min-height: 42px;
+  padding: 0 18px;
   border-radius: 12px;
-  border: 1px solid rgba(0, 85, 255, 0.35);
-  background: linear-gradient(135deg, #0055ff 0%, #0044cc 100%);
+  border: 1px solid transparent;
+  background: linear-gradient(135deg, #0057FF 0%, #0044CC 100%);
   color: #ffffff;
-  font-weight: 700;
+  font-weight: 600;
   font-size: 0.88rem;
   cursor: pointer;
   transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
-  box-shadow: 0 4px 14px rgba(0, 85, 255, 0.25);
+  box-shadow: 0 4px 14px rgba(0, 87, 255, 0.26);
+  box-sizing: border-box;
 }
 
 .btn-primary-action:hover {

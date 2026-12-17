@@ -30,6 +30,11 @@ import {
   Cpu
 } from 'lucide-react';
 import { useCustomers, recordSaleCustomer } from '../../lib/customersStore';
+import {
+  computePartnerBalance,
+  recordPartnerEntry,
+  usePartnerLedger,
+} from '../../lib/partnerLedgerStore';
 
 export interface CartProduct {
   id: string;
@@ -78,6 +83,9 @@ export interface PosSaleTransaction {
   dateStr: string;
   timeStr: string;
   status: 'Payée' | 'En livraison' | 'Annulée' | 'Retourné';
+  paidAmount?: number;
+  remainingAmount?: number;
+  paymentStatus?: 'paid' | 'partial' | 'unpaid';
   returnedItems?: { productId: string; quantity: number; reason: string }[];
 }
 
@@ -140,7 +148,7 @@ export function PosCartModal({
   // Active session helper
   const activeSession = useMemo(() => {
     return sessions.find(s => s.id === activeSessionId) || sessions[0] || {
-      id: 'cart-1', customerName: 'Client comptoir', customerPhone: '', customerAddress: 'Batna',
+      id: 'cart-1', customerName: 'Client comptoir', customerPhone: '', customerAddress: 'Bab Ezzouar, Alger',
       customerType: 'particulier', channel: 'store', paymentMethod: 'cash', globalDiscountDZD: 0, cartItems: []
     };
   }, [sessions, activeSessionId]);
@@ -148,7 +156,7 @@ export function PosCartModal({
   // Helper getters for active session
   const customerName = activeSession.customerName || 'Client comptoir';
   const customerPhone = activeSession.customerPhone || '';
-  const customerAddress = activeSession.customerAddress || 'Batna';
+  const customerAddress = activeSession.customerAddress || 'Bab Ezzouar, Alger';
   const customerType = activeSession.customerType || 'particulier';
   const channel = activeSession.channel || 'store';
   const paymentMethod = activeSession.paymentMethod || 'cash';
@@ -181,8 +189,33 @@ export function PosCartModal({
 
   // Customer Auto-completion & Store Integration
   const { customers, searchCustomerSuggestions, findMatchingCustomer } = useCustomers();
+  const { entries: partnerEntries } = usePartnerLedger();
   const [customerSearchQuery, setCustomerSearchQuery] = useState('');
   const [showCustomerDropdown, setShowCustomerDropdown] = useState(false);
+
+  // Partial / Credit sale state
+  const [salePaymentMode, setSalePaymentMode] = useState<'paid' | 'partial' | 'unpaid'>('paid');
+  const [salePaidInput, setSalePaidInput] = useState<number>(0);
+
+  const matchedCustomer = useMemo(() => {
+    const cleanPhone = customerPhone.trim();
+    const cleanName = customerName.trim();
+    if (!cleanName || cleanName.toLowerCase() === 'client comptoir') {
+      return cleanPhone ? findMatchingCustomer(cleanPhone) : null;
+    }
+    return findMatchingCustomer(cleanName) || (cleanPhone ? findMatchingCustomer(cleanPhone) : null);
+  }, [customerName, customerPhone, findMatchingCustomer]);
+
+  const currentPartnerBalance = useMemo(() => {
+    if (!matchedCustomer && (!customerName.trim() || customerName.trim().toLowerCase() === 'client comptoir')) {
+      return null;
+    }
+    return computePartnerBalance(partnerEntries, {
+      id: matchedCustomer?.id,
+      name: matchedCustomer?.name || customerName,
+      phone: matchedCustomer?.phone || customerPhone,
+    });
+  }, [partnerEntries, matchedCustomer, customerName, customerPhone]);
 
   // Suggestions for customer search
   const customerSuggestions = useMemo(() => {
@@ -337,6 +370,24 @@ export function PosCartModal({
       return;
     }
 
+    const paidNow =
+      salePaymentMode === 'paid'
+        ? totals.finalTotal
+        : salePaymentMode === 'partial'
+        ? Math.min(totals.finalTotal, Math.max(0, Math.round(Number(salePaidInput || 0))))
+        : 0;
+    const remainingDue = Math.max(0, totals.finalTotal - paidNow);
+
+    if (remainingDue > 0 && customerName.trim().toLowerCase() === 'client comptoir') {
+      showToast(
+        isAr
+          ? 'للبيع الجزئي أو بالدين، يرجى إدخال اسم الزبون'
+          : 'Pour un paiement partiel ou à crédit, veuillez sélectionner ou saisir le nom du client.',
+        'error'
+      );
+      return;
+    }
+
     let existingInvoices: any[] = [];
     try {
       const fetched = await getAll<any>('invoices');
@@ -370,19 +421,40 @@ export function PosCartModal({
       totalCost: totals.costTotal,
       totalDiscount: globalDiscountDZD + cartItems.reduce((s, i) => s + i.lineDiscountDZD, 0),
       netProfit: totals.netProfit,
+      paidAmount: paidNow,
+      remainingAmount: remainingDue,
+      paymentStatus: remainingDue === 0 ? 'paid' : paidNow > 0 ? 'partial' : 'unpaid',
       dateStr: new Date().toLocaleDateString('fr-FR'),
       timeStr: new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }),
       status: 'Payée'
     };
 
     // Auto-register or update customer in central database
-    recordSaleCustomer({
+    const savedCustomer = recordSaleCustomer({
       customerName,
       customerPhone,
       customerAddress,
       customerType,
       saleTotalDZD: totals.finalTotal
     });
+
+    // Record in partner ledger when partial/credit OR when partner is also a supplier (so net balance stays exact)
+    if (remainingDue > 0 || savedCustomer?.isSupplier || matchedCustomer?.isSupplier) {
+      const partnerId = savedCustomer?.id || matchedCustomer?.id || `CLT-${Date.now()}`;
+      recordPartnerEntry({
+        partnerId,
+        partnerName: savedCustomer?.name || customerName,
+        partnerPhone: savedCustomer?.phone || customerPhone,
+        entryType: 'sale_credit',
+        invoiceId: transaction.id,
+        totalAmount: totals.finalTotal,
+        paidAmount: paidNow,
+        remainingAmount: remainingDue,
+        paymentStatus: remainingDue === 0 ? 'paid' : paidNow > 0 ? 'partial' : 'unpaid',
+        paymentMethod: remainingDue > 0 && paidNow === 0 ? 'credit' : paymentMethod,
+        notes: remainingDue > 0 ? `Reste à payer sur facture ${transaction.id}` : `Vente POS ${transaction.id}`,
+      });
+    }
 
     onCompleteSale(transaction);
     showToast(
@@ -391,6 +463,9 @@ export function PosCartModal({
         : `Vente effectuée ! Client enregistré/mis à jour. Bénéfice Net: +${totals.netProfit.toLocaleString()} DZD`,
       'success'
     );
+
+    setSalePaymentMode('paid');
+    setSalePaidInput(0);
 
     // Close/reset current session
     if (sessions.length > 1) {
@@ -404,7 +479,7 @@ export function PosCartModal({
   if (!isOpen) return null;
 
   return (
-    <div className="pos-modal-overlay" onClick={onClose}>
+    <div className="pos-modal-overlay">
       <div className="pos-modal-container" onClick={(e) => e.stopPropagation()}>
         {/* Header */}
         <div className="pos-header">
@@ -558,6 +633,35 @@ export function PosCartModal({
                   </select>
                 </div>
               </div>
+
+              {currentPartnerBalance && currentPartnerBalance.netBalance !== 0 && (
+                <div
+                  style={{
+                    padding: '8px 12px',
+                    borderRadius: '10px',
+                    fontSize: '0.78rem',
+                    fontWeight: 700,
+                    background:
+                      currentPartnerBalance.netBalance > 0
+                        ? 'rgba(16, 185, 129, 0.12)'
+                        : 'rgba(239, 68, 68, 0.12)',
+                    color: currentPartnerBalance.netBalance > 0 ? '#10b981' : '#ef4444',
+                    border: `1px solid ${
+                      currentPartnerBalance.netBalance > 0
+                        ? 'rgba(16, 185, 129, 0.3)'
+                        : 'rgba(239, 68, 68, 0.3)'
+                    }`,
+                  }}
+                >
+                  {currentPartnerBalance.netBalance > 0
+                    ? isAr
+                      ? `الرصيد الحالي: لك عليه +${currentPartnerBalance.netBalance.toLocaleString()} دج`
+                      : `Solde actuel : Il vous doit +${currentPartnerBalance.netBalance.toLocaleString()} DZD`
+                    : isAr
+                    ? `الرصيد الحالي (مورد): عليك له ${Math.abs(currentPartnerBalance.netBalance).toLocaleString()} دج`
+                    : `Solde actuel (Fournisseur) : Vous lui devez ${Math.abs(currentPartnerBalance.netBalance).toLocaleString()} DZD`}
+                </div>
+              )}
             </div>
 
             {/* Product Quick Search & Catalog Shortcuts */}
@@ -715,6 +819,71 @@ export function PosCartModal({
                     placeholder="0 DZD"
                   />
                 </div>
+              </div>
+
+              {/* Partial / Credit Payment Mode */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px' }}>
+                  {(
+                    [
+                      { key: 'paid', label: isAr ? 'مدفوع كلياً' : 'Payé totalité' },
+                      { key: 'partial', label: isAr ? 'دفع جزئي' : 'Paiement partiel' },
+                      { key: 'unpaid', label: isAr ? 'بالدين (0 دج)' : 'À crédit (0 DZD)' },
+                    ] as const
+                  ).map((opt) => {
+                    const active = salePaymentMode === opt.key;
+                    return (
+                      <button
+                        key={opt.key}
+                        type="button"
+                        onClick={() => {
+                          setSalePaymentMode(opt.key);
+                          if (opt.key === 'paid') setSalePaidInput(totals.finalTotal);
+                          if (opt.key === 'unpaid') setSalePaidInput(0);
+                        }}
+                        style={{
+                          padding: '7px 10px',
+                          borderRadius: '10px',
+                          border: active ? '1.5px solid #0055ff' : '1px solid var(--border-secondary)',
+                          background: active ? 'rgba(0, 85, 255, 0.14)' : 'var(--bg-elevated)',
+                          color: active ? '#0055ff' : 'var(--text-secondary)',
+                          fontWeight: 700,
+                          fontSize: '0.76rem',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {salePaymentMode === 'partial' && (
+                  <div className="form-grid-2" style={{ alignItems: 'center' }}>
+                    <div className="form-field">
+                      <label>{isAr ? 'المبلغ المستلم الآن (DZD)' : 'Montant reçu maintenant (DZD)'}</label>
+                      <input
+                        type="number"
+                        min={0}
+                        max={totals.finalTotal}
+                        value={salePaidInput || ''}
+                        onChange={(e) => setSalePaidInput(Math.max(0, Number(e.target.value)))}
+                        placeholder="0"
+                      />
+                    </div>
+                    <div style={{ fontSize: '0.8rem', fontWeight: 700, color: '#ef4444', paddingTop: '16px' }}>
+                      {isAr ? 'المتبقي على الزبون:' : 'Reste dû par le client :'} {Math.max(0, totals.finalTotal - Math.min(totals.finalTotal, Math.max(0, Math.round(salePaidInput || 0)))).toLocaleString()} DZD
+                    </div>
+                  </div>
+                )}
+
+                {salePaymentMode === 'unpaid' && (
+                  <div style={{ fontSize: '0.78rem', fontWeight: 700, color: '#f59e0b' }}>
+                    {isAr
+                      ? `سيتم تسجيل كامل المبلغ (${totals.finalTotal.toLocaleString()} دج) في حساب الزبون.`
+                      : `Le total (${totals.finalTotal.toLocaleString()} DZD) sera ajouté au solde dû par ce client.`}
+                  </div>
+                )}
               </div>
 
               {/* Live Totals Banner */}

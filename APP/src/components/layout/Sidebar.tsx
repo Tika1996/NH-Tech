@@ -42,7 +42,7 @@ const menuItems: MenuItem[] = [
   { path: '/commandes', icon: ShoppingBag, label: { fr: 'Commandes Web', ar: 'طلبيات الموقع', en: 'Web Orders' }, moduleKey: 'commandes' },
   { path: '/factures', icon: FileText, label: { fr: 'Factures & Ventes', ar: 'الفواتير والمبيعات', en: 'Invoices & Sales' }, moduleKey: 'factures' },
   { path: '/reparations', icon: Wrench, label: { fr: 'Réparations / SAV', ar: 'الإصلاحات / الصيانة', en: 'Repairs / SAV' }, moduleKey: 'reparations' },
-  { path: '/clients', icon: Users, label: { fr: 'Clients', ar: 'العملاء', en: 'Clients' }, moduleKey: 'clients' },
+  { path: '/clients', icon: Users, label: { fr: 'Clients & Fournisseurs', ar: 'العملاء والموردون', en: 'Clients & Suppliers' }, moduleKey: 'clients' },
   { path: '/rh', icon: UserCog, label: { fr: 'RH & Techniciens', ar: 'الموارد البشرية', en: 'HR & Staff' }, moduleKey: 'rh' },
   { path: '/settings', icon: Settings, label: { fr: 'Paramètres', ar: 'الإعدادات', en: 'Settings' }, moduleKey: 'settings' },
 ];

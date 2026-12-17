@@ -432,7 +432,7 @@ export function TasksTab({ language, currentUser }: Props) {
 
             {/* Modal */}
             {isModalOpen && (
-                <div className="modal-backdrop open" onClick={closeModal}>
+                <div className="modal-backdrop open">
                     <div className="modal" onClick={(e) => e.stopPropagation()}>
                         <div className="modal-header">
                             <h3>{editingTask ? t.title : t.addTask}</h3>

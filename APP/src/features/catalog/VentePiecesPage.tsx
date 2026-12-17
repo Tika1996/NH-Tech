@@ -64,6 +64,15 @@ export interface PieceStockItem {
 }
 
 import { getAll, set, update, remove } from '../../lib/firebaseOps';
+import { syncPublicPiece, deletePublicPiece } from '../../lib/publicSync';
+import { ensureSupplierPartner } from '../../lib/customersStore';
+import {
+  recordPartnerEntry,
+  createDefaultStockPurchaseForm,
+  computeStockPurchaseAmounts,
+  type StockPurchaseFormValue,
+} from '../../lib/partnerLedgerStore';
+import { StockPurchaseSection } from '../../components/stock/StockPurchaseSection';
 
 const INITIAL_PIECES_STOCK: PieceStockItem[] = [];
 const INITIAL_PIECE_TRANSACTIONS: PosSaleTransaction[] = [];
@@ -145,6 +154,11 @@ export function VentePiecesPage() {
   // Add/Edit Modal
   const [showAddModal, setShowAddModal] = useState(false);
   const [editingPiece, setEditingPiece] = useState<PieceStockItem | null>(null);
+  const [stockPurchase, setStockPurchase] = useState<StockPurchaseFormValue>(() => createDefaultStockPurchaseForm(true));
+  const [restockTarget, setRestockTarget] = useState<PieceStockItem | null>(null);
+  const [restockQty, setRestockQty] = useState<number>(1);
+  const [restockUnitCost, setRestockUnitCost] = useState<number>(0);
+  const [restockPurchase, setRestockPurchase] = useState<StockPurchaseFormValue>(() => createDefaultStockPurchaseForm(true));
   const [pieceForm, setPieceForm] = useState({
     name: '',
     ref: '',
@@ -176,6 +190,7 @@ export function VentePiecesPage() {
 
   const openAddPieceModal = () => {
     setEditingPiece(null);
+    setStockPurchase(createDefaultStockPurchaseForm(true));
     setPieceForm({
       name: '', ref: '', category: '' as any, categoryLabel: '',
       brand: '', purchasePrice: 0, price: 0, stock: 1, minStockAlert: 1,
@@ -187,6 +202,7 @@ export function VentePiecesPage() {
 
   const openEditPieceModal = (piece: PieceStockItem) => {
     setEditingPiece(piece);
+    setStockPurchase(createDefaultStockPurchaseForm(true));
     setPieceForm({
       name: piece.name, ref: piece.ref, category: piece.category,
       categoryLabel: piece.categoryLabel, brand: piece.brand,
@@ -214,13 +230,21 @@ export function VentePiecesPage() {
       galleryImages: parsedGallery
     };
 
+    const addedQty = editingPiece
+      ? Math.max(0, Number(pieceForm.stock || 0) - Number(editingPiece.stock || 0))
+      : Math.max(0, Number(pieceForm.stock || 0));
+
+    let savedId = '';
     if (editingPiece) {
       const updated = { ...editingPiece, ...payload, categoryLabel: catLabel };
+      savedId = editingPiece.id;
       setPiecesStock(prev => prev.map(p => p.id === editingPiece.id ? updated : p));
       set<PieceStockItem>('pieces', editingPiece.id, updated).catch(err => console.warn('Piece update notice:', err));
+      syncPublicPiece(updated);
       showToast('Pièce mise à jour avec succès', 'success');
     } else {
       const newId = generateNextId(piecesStock, 'PCS', false, 4);
+      savedId = newId;
       const newPiece: PieceStockItem = {
         id: newId,
         ...payload,
@@ -228,9 +252,100 @@ export function VentePiecesPage() {
       };
       setPiecesStock(prev => [newPiece, ...prev]);
       set<PieceStockItem>('pieces', newId, newPiece).catch(err => console.warn('Piece create notice:', err));
+      syncPublicPiece(newPiece);
       showToast('Nouvelle pièce ajoutée au stock', 'success');
     }
+
+    if (addedQty > 0 && stockPurchase.enabled && stockPurchase.supplierName.trim()) {
+      const partner = ensureSupplierPartner({
+        name: stockPurchase.supplierName,
+        phone: stockPurchase.supplierPhone,
+      });
+      const unitCost = Number(pieceForm.purchasePrice || 0);
+      const { totalAmount, paidAmount, remainingAmount, paymentStatus } = computeStockPurchaseAmounts(
+        stockPurchase,
+        addedQty,
+        unitCost
+      );
+      recordPartnerEntry({
+        partnerId: partner.id,
+        partnerName: partner.name,
+        partnerPhone: partner.phone,
+        entryType: 'stock_purchase',
+        productId: savedId,
+        productName: pieceForm.name.trim(),
+        productType: 'piece',
+        quantity: addedQty,
+        unitCost,
+        totalAmount,
+        paidAmount,
+        remainingAmount,
+        paymentStatus,
+        paymentMethod: stockPurchase.paymentMethod,
+        notes: stockPurchase.notes,
+      });
+    }
+
     setShowAddModal(false);
+  };
+
+  const openRestockPieceModal = (piece: PieceStockItem) => {
+    setRestockTarget(piece);
+    setRestockQty(1);
+    setRestockUnitCost(piece.purchasePrice || Math.round(piece.price * 0.8));
+    setRestockPurchase(createDefaultStockPurchaseForm(true));
+  };
+
+  const handleConfirmRestockPiece = () => {
+    if (!restockTarget || restockQty <= 0) return;
+
+    const nextStock = (restockTarget.stock || 0) + restockQty;
+    const updatedPiece: PieceStockItem = {
+      ...restockTarget,
+      stock: nextStock,
+      purchasePrice: restockUnitCost > 0 ? restockUnitCost : restockTarget.purchasePrice,
+    };
+
+    setPiecesStock(prev => prev.map(p => (p.id === restockTarget.id ? updatedPiece : p)));
+    set<PieceStockItem>('pieces', restockTarget.id, updatedPiece).catch(err => console.warn('Piece restock error:', err));
+    syncPublicPiece(updatedPiece);
+
+    if (restockPurchase.enabled && restockPurchase.supplierName.trim()) {
+      const partner = ensureSupplierPartner({
+        name: restockPurchase.supplierName,
+        phone: restockPurchase.supplierPhone,
+      });
+      const { totalAmount, paidAmount, remainingAmount, paymentStatus } = computeStockPurchaseAmounts(
+        restockPurchase,
+        restockQty,
+        restockUnitCost
+      );
+      recordPartnerEntry({
+        partnerId: partner.id,
+        partnerName: partner.name,
+        partnerPhone: partner.phone,
+        entryType: 'stock_purchase',
+        productId: restockTarget.id,
+        productName: restockTarget.name,
+        productType: 'piece',
+        quantity: restockQty,
+        unitCost: restockUnitCost,
+        totalAmount,
+        paidAmount,
+        remainingAmount,
+        paymentStatus,
+        paymentMethod: restockPurchase.paymentMethod,
+        notes: restockPurchase.notes,
+      });
+    }
+
+    showToast(
+      isAr
+        ? `تمت إضافة +${restockQty} إلى مخزون ${restockTarget.name}`
+        : `+${restockQty} ajouté(s) au stock de ${restockTarget.name} !`,
+      'success'
+    );
+    setRestockTarget(null);
   };
 
   const handleDeletePiece = (piece: PieceStockItem) => {
@@ -240,6 +355,7 @@ export function VentePiecesPage() {
     if (!window.confirm(confirmMsg)) return;
 
     setPiecesStock(prev => prev.filter(p => p.id !== piece.id));
+    deletePublicPiece(piece.id);
     remove('pieces', piece.id)
       .then(() => showToast(isAr ? 'تم حذف القطعة' : 'Pièce supprimée avec succès', 'success'))
       .catch(err => {
@@ -335,6 +451,7 @@ export function VentePiecesPage() {
         const newStock = Math.max(0, piece.stock - cartItem.quantity);
         const updatedPiece = { ...piece, stock: newStock };
         set<PieceStockItem>('pieces', piece.id, updatedPiece).catch(err => console.warn('Piece stock persist error:', err));
+        syncPublicPiece(updatedPiece);
         return updatedPiece;
       }
       return piece;
@@ -361,6 +478,7 @@ export function VentePiecesPage() {
         const restoredStock = piece.stock + ret.quantity;
         const updatedPiece = { ...piece, stock: restoredStock };
         set<PieceStockItem>('pieces', piece.id, updatedPiece).catch(err => console.warn('Piece return stock error:', err));
+        syncPublicPiece(updatedPiece);
         return updatedPiece;
       }
       return piece;
@@ -591,8 +709,10 @@ export function VentePiecesPage() {
                         onClick={() => {
                           if (!canEdit) return;
                           const newValue = !piece.publishedOnWebsite;
-                          setPiecesStock(prev => prev.map(p => p.id === piece.id ? { ...p, publishedOnWebsite: newValue } : p));
+                          const updatedPiece = { ...piece, publishedOnWebsite: newValue };
+                          setPiecesStock(prev => prev.map(p => p.id === piece.id ? updatedPiece : p));
                           update('pieces', piece.id, { publishedOnWebsite: newValue }).catch(err => console.warn('Web toggle save:', err));
+                          syncPublicPiece(updatedPiece);
                           showToast(piece.publishedOnWebsite ? `${piece.name} ${t('masqué du site web', 'مخفي من الموقع', 'hidden from website')}` : `${piece.name} ${t('publié sur le site web', 'منشور على الموقع', 'published on website')}`, piece.publishedOnWebsite ? 'info' : 'success');
                         }}
                       >
@@ -652,6 +772,18 @@ export function VentePiecesPage() {
                           <Link2 size={14} />
                           <span>{t('Lien Web', 'نسخ الرابط', 'Web Link')}</span>
                         </button>
+                        {canEdit && (
+                          <button
+                            type="button"
+                            className="btn-card-action btn-edit"
+                            onClick={() => openRestockPieceModal(piece)}
+                            title={t('Ajouter du stock', 'إضافة للمخزون', 'Add stock')}
+                            style={{ color: '#10b981', borderColor: 'rgba(16, 185, 129, 0.3)' }}
+                          >
+                            <Plus size={14} />
+                            <span>{t('+ Stock', '+ مخزون', '+ Stock')}</span>
+                          </button>
+                        )}
                         {canEdit && (
                           <button
                             type="button"
@@ -719,7 +851,7 @@ export function VentePiecesPage() {
                     type="button"
                     className="btn btn-primary restock-btn"
                     style={{ marginTop: '12px', width: '100%', justifyContent: 'center' }}
-                    onClick={() => openEditPieceModal(piece)}
+                    onClick={() => openRestockPieceModal(piece)}
                   >
                     <Plus size={16} />
                     <span>{t('Réapprovisionner Le Stock', 'إعادة تزويد المخزون', 'Restock Item')}</span>
@@ -776,7 +908,7 @@ export function VentePiecesPage() {
 
       {/* Add/Edit Piece Modal */}
       {showAddModal && (
-        <div className="modal-backdrop open" onClick={() => setShowAddModal(false)}>
+        <div className="modal-backdrop open">
           <div className="add-piece-modal" onClick={e => e.stopPropagation()}>
             <div className="add-modal-header">
               <h3>{editingPiece ? 'Modifier la pièce' : 'Ajouter une pièce au stock'}</h3>
@@ -834,6 +966,16 @@ export function VentePiecesPage() {
                   <input className="input-field" type="number" value={pieceForm.minStockAlert} onChange={e => setPieceForm(f => ({...f, minStockAlert: Number(e.target.value)}))} />
                 </div>
               </div>
+
+              {(!editingPiece || Number(pieceForm.stock || 0) > Number(editingPiece.stock || 0)) && (
+                <StockPurchaseSection
+                  value={stockPurchase}
+                  onChange={setStockPurchase}
+                  quantity={editingPiece ? Math.max(0, Number(pieceForm.stock || 0) - Number(editingPiece.stock || 0)) : Number(pieceForm.stock || 0)}
+                  unitCost={Number(pieceForm.purchasePrice || 0)}
+                  canViewFinancials={canViewFinancials}
+                />
+              )}
               <div className="form-group">
                 <label><Cpu size={14} /> Specs résumé</label>
                 <input className="input-field" placeholder="Ex: 8GB GDDR6, PCIe 4.0" value={pieceForm.specsShort} onChange={e => setPieceForm(f => ({...f, specsShort: e.target.value}))} />
@@ -867,6 +1009,58 @@ export function VentePiecesPage() {
             <div className="add-modal-footer">
               <button className="btn btn-ghost" onClick={() => setShowAddModal(false)}>Annuler</button>
               <button className="btn btn-primary" onClick={handleSavePiece}>{editingPiece ? 'Enregistrer' : 'Ajouter au stock'}</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Quick Restock Modal (Origine & Paiement) */}
+      {restockTarget && (
+        <div className="modal-backdrop open">
+          <div className="add-piece-modal" style={{ maxWidth: '600px' }} onClick={e => e.stopPropagation()}>
+            <div className="add-modal-header">
+              <h3>{isAr ? `تزويد المخزون — ${restockTarget.name}` : `+ Stock : ${restockTarget.name}`}</h3>
+              <button className="icon-btn-close" onClick={() => setRestockTarget(null)}><X size={20} /></button>
+            </div>
+            <div className="add-modal-body">
+              <div className="form-row-2">
+                <div className="form-group">
+                  <label>{isAr ? 'الكمية المضافة *' : 'Quantité ajoutée *'}</label>
+                  <input
+                    className="input-field"
+                    type="number"
+                    min={1}
+                    value={restockQty}
+                    onChange={e => setRestockQty(Math.max(1, Number(e.target.value)))}
+                  />
+                </div>
+                <div className="form-group">
+                  <label>{isAr ? 'سعر الشراء للوحدة (DZD)' : "Prix d'achat unitaire (DZD)"}</label>
+                  <input
+                    className="input-field"
+                    type={canViewFinancials ? 'number' : 'password'}
+                    disabled={!canViewFinancials}
+                    value={canViewFinancials ? (restockUnitCost || '') : '****'}
+                    onChange={e => canViewFinancials && setRestockUnitCost(Math.max(0, Number(e.target.value)))}
+                  />
+                </div>
+              </div>
+
+              <StockPurchaseSection
+                value={restockPurchase}
+                onChange={setRestockPurchase}
+                quantity={restockQty}
+                unitCost={restockUnitCost}
+                canViewFinancials={canViewFinancials}
+              />
+            </div>
+            <div className="add-modal-footer">
+              <button className="btn btn-ghost" onClick={() => setRestockTarget(null)}>
+                {isAr ? 'إلغاء' : 'Annuler'}
+              </button>
+              <button className="btn btn-primary" onClick={handleConfirmRestockPiece}>
+                {isAr ? 'تأكيد الإضافة للمخزون' : 'Valider l’ajout au stock'}
+              </button>
             </div>
           </div>
         </div>
@@ -948,31 +1142,37 @@ export function VentePiecesPage() {
         }
 
         .export-btn {
-          display: flex;
+          display: inline-flex;
           align-items: center;
+          justify-content: center;
           gap: 8px;
-          padding: 10px 18px;
+          min-height: 42px;
+          padding: 0 18px;
           border-radius: 12px;
           background: var(--bg-elevated);
           border: 1px solid var(--border-secondary);
           color: var(--text-primary);
           font-weight: 600;
           font-size: 0.88rem;
+          box-sizing: border-box;
         }
 
         .store-sale-btn {
-          display: flex;
+          display: inline-flex;
           align-items: center;
+          justify-content: center;
           gap: 8px;
-          padding: 10px 20px;
+          min-height: 42px;
+          padding: 0 18px;
           border-radius: 12px;
           background: #10b981;
           color: #ffffff;
           font-weight: 600;
           font-size: 0.88rem;
-          border: none;
+          border: 1px solid transparent;
           box-shadow: 0 4px 14px rgba(16, 185, 129, 0.35);
           cursor: pointer;
+          box-sizing: border-box;
         }
 
         .cart-header-badge {
@@ -1145,19 +1345,22 @@ export function VentePiecesPage() {
         }
 
         .add-btn {
-          display: flex;
+          display: inline-flex;
           align-items: center;
+          justify-content: center;
           gap: 8px;
-          padding: 10px 20px;
+          min-height: 42px;
+          padding: 0 20px;
           border-radius: 12px;
-          background: #0055ff;
+          background: linear-gradient(135deg, #0057FF 0%, #0044CC 100%);
           color: #ffffff;
           font-weight: 600;
           font-size: 0.88rem;
-          box-shadow: 0 4px 14px rgba(0, 85, 255, 0.35);
+          box-shadow: 0 4px 14px rgba(0, 87, 255, 0.28);
           cursor: pointer;
-          border: none;
+          border: 1px solid transparent;
           font-family: inherit;
+          box-sizing: border-box;
         }
 
         /* Add/Edit Modal */

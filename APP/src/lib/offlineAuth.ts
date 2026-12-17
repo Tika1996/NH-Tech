@@ -1,10 +1,7 @@
 /**
  * Utility to manage offline authentication credentials.
- * 
- * WARNING: storing passwords (even hashed) in localStorage has security implications.
- * This is a pragmatic solution for an offline-first local business application.
- * Ideally, we would use Web Crypto API for better security or just rely on a persistent token if possible,
- * but for offline password re-verification, we need a local check.
+ * Uses one-way salted SHA-256 hashing via Web Crypto API (`crypto.subtle`)
+ * so plaintext or reversible passwords are never stored in localStorage.
  */
 
 import { BRAND } from './brand';
@@ -18,60 +15,83 @@ export interface OfflineUser {
     email: string;
     displayName: string;
     role: string;
-    passwordHash: string; // Simple hash/obfuscation for offline verification
+    passwordHash: string; // Format: sha256$<hexSalt>$<hexDigest>
     lastLogin: number;
     phone?: string;
-    isLocal?: boolean;  // Flag to identify local-only accounts (not yet synced to Firebase)
-    needsSync?: boolean; // Flag for migration when Firebase is configured
+    isLocal?: boolean;
+    needsSync?: boolean;
 }
 
-// Simple obfuscation (XOR with a static key) to prevent cleartext storage
-// Note: This is NOT encryption and offers no protection against determined attackers with access to localStorage.
-// It is used solely to functionality enable offline login + later synchronization.
-const SECRET_KEY = 'QALBI_ITMAAN_KEY';
+function bytesToHex(bytes: Uint8Array): string {
+    return Array.from(bytes)
+        .map((b) => b.toString(16).padStart(2, '0'))
+        .join('');
+}
 
-const encryptPassword = (password: string): string => {
-    let result = '';
-    for (let i = 0; i < password.length; i++) {
-        result += String.fromCharCode(password.charCodeAt(i) ^ SECRET_KEY.charCodeAt(i % SECRET_KEY.length));
-    }
-    return btoa(result);
-};
-
-const decryptPassword = (encoded: string): string => {
-    try {
-        const str = atob(encoded);
-        let result = '';
-        for (let i = 0; i < str.length; i++) {
-            result += String.fromCharCode(str.charCodeAt(i) ^ SECRET_KEY.charCodeAt(i % SECRET_KEY.length));
+function generateSaltHex(byteLength = 16): string {
+    const buf = new Uint8Array(byteLength);
+    if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+        crypto.getRandomValues(buf);
+    } else {
+        for (let i = 0; i < byteLength; i++) {
+            buf[i] = Math.floor(Math.random() * 256);
         }
-        return result;
-    } catch {
-        return '';
     }
-};
+    return bytesToHex(buf);
+}
 
-export const saveOfflineCredentials = (
-    user: { uid: string; email: string; displayName: string; role: string },
+async function sha256Hex(input: string): Promise<string> {
+    if (typeof crypto !== 'undefined' && crypto.subtle) {
+        const encoded = new TextEncoder().encode(input);
+        const hashBuffer = await crypto.subtle.digest('SHA-256', encoded);
+        return bytesToHex(new Uint8Array(hashBuffer));
+    }
+    throw new Error('Web Crypto API (crypto.subtle) is unavailable in this environment.');
+}
+
+async function hashPassword(password: string): Promise<string> {
+    const salt = generateSaltHex(16);
+    const digest = await sha256Hex(`${salt}:${password}`);
+    return `sha256$${salt}$${digest}`;
+}
+
+async function verifyPasswordHash(password: string, storedHash: string): Promise<boolean> {
+    if (!storedHash || !storedHash.startsWith('sha256$')) return false;
+    const parts = storedHash.split('$');
+    if (parts.length !== 3) return false;
+    const [, salt, expectedDigest] = parts;
+    if (!salt || !expectedDigest) return false;
+    const actualDigest = await sha256Hex(`${salt}:${password}`);
+    // Constant-time-style comparison
+    if (actualDigest.length !== expectedDigest.length) return false;
+    let diff = 0;
+    for (let i = 0; i < actualDigest.length; i++) {
+        diff |= actualDigest.charCodeAt(i) ^ expectedDigest.charCodeAt(i);
+    }
+    return diff === 0;
+}
+
+export const saveOfflineCredentials = async (
+    user: { uid: string; email: string; displayName: string; role: string; staffId?: string; firebaseUid?: string },
     password: string
-) => {
+): Promise<void> => {
     try {
         const store = localStorage.getItem(STORAGE_KEY);
         const credentials: Record<string, OfflineUser> = store ? JSON.parse(store) : {};
 
         const existing = credentials[user.email];
+        const passwordHash = await hashPassword(password);
         credentials[user.email] = {
             ...user,
-            staffId: user.uid,
-            passwordHash: encryptPassword(password), // Store encrypted password
+            staffId: user.staffId || user.uid,
+            passwordHash,
             lastLogin: Date.now(),
-            // Mark for migration if no Firebase UID exists yet
             isLocal: existing?.isLocal ?? true,
             needsSync: existing?.needsSync ?? true,
         };
 
         localStorage.setItem(STORAGE_KEY, JSON.stringify(credentials));
-        console.log('[OFFLINE_AUTH] Saved credentials for', user.email);
+        console.log('[OFFLINE_AUTH] Saved salted SHA-256 credentials for', user.email);
     } catch (e) {
         console.error('[OFFLINE_AUTH] Failed to save credentials', e);
     }
@@ -79,29 +99,25 @@ export const saveOfflineCredentials = (
 
 const getStoredStore = (): string | null => {
     try {
-        let store = localStorage.getItem(STORAGE_KEY);
-        if (!store) {
-            const legacyStore = localStorage.getItem('qalbi_offline_credentials');
-            if (legacyStore) {
-                localStorage.setItem(STORAGE_KEY, legacyStore);
-                store = legacyStore;
-            }
-        }
-        return store;
+        return localStorage.getItem(STORAGE_KEY);
     } catch {
         return null;
     }
 };
 
-export const verifyOfflineCredentials = (email: string, password: string): OfflineUser | null => {
+export const verifyOfflineCredentials = async (email: string, password: string): Promise<OfflineUser | null> => {
     try {
         const store = getStoredStore();
         if (!store) return null;
 
         const credentials: Record<string, OfflineUser> = JSON.parse(store);
-        const user = credentials[email];
+        const user =
+            credentials[email] ||
+            Object.values(credentials).find(
+                (u) => (u.email || '').trim().toLowerCase() === (email || '').trim().toLowerCase()
+            );
 
-        if (user && decryptPassword(user.passwordHash) === password) {
+        if (user && (await verifyPasswordHash(password, user.passwordHash))) {
             console.log('[OFFLINE_AUTH] Offline verification successful for', email);
             return user;
         }
@@ -111,17 +127,11 @@ export const verifyOfflineCredentials = (email: string, password: string): Offli
     return null;
 };
 
-export const getStoredPassword = (email: string): string | null => {
-    try {
-        const store = getStoredStore();
-        if (!store) return null;
-        const credentials: Record<string, OfflineUser> = JSON.parse(store);
-        if (credentials[email]) {
-            return decryptPassword(credentials[email].passwordHash);
-        }
-    } catch {
-        // ignore
-    }
+/**
+ * Plaintext passwords are no longer recoverable because offline credentials use one-way salted SHA-256 hashes.
+ */
+export const getStoredPassword = (_email?: string): string | null => {
+    void _email;
     return null;
 };
 
@@ -172,14 +182,14 @@ export const removeOfflineCredentials = (email: string): boolean => {
  * Create a new offline user account (for when Firebase is not configured)
  * This creates credentials that can be migrated to Firebase later
  */
-export const createOfflineUser = (
+export const createOfflineUser = async (
     email: string,
     password: string,
     userData: { name: string; role: string; phone?: string }
-): OfflineUser => {
-    // Generate a local unique ID
+): Promise<OfflineUser> => {
     const uid = 'local_' + Date.now() + '_' + Math.random().toString(36).substring(7);
     const staffId = 'staff_' + uid;
+    const passwordHash = await hashPassword(password);
 
     const user: OfflineUser = {
         uid,
@@ -187,14 +197,13 @@ export const createOfflineUser = (
         email,
         displayName: userData.name,
         role: userData.role,
-        passwordHash: encryptPassword(password),
+        passwordHash,
         lastLogin: Date.now(),
         phone: userData.phone,
         isLocal: true,
         needsSync: true
     };
 
-    // Save to localStorage
     try {
         const store = localStorage.getItem(STORAGE_KEY);
         const credentials: Record<string, OfflineUser> = store ? JSON.parse(store) : {};

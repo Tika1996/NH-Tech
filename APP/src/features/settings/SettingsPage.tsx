@@ -16,10 +16,12 @@ import {
   Sun,
   Moon,
   Globe,
-  Check
+  Check,
+  RefreshCw
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { usePermissions } from '../../hooks/usePermissions';
+import { syncAllPublicData } from '../../lib/publicSync';
 
 export function SettingsPage() {
   const { language, setLanguage, theme, setTheme } = useAppStore();
@@ -58,6 +60,25 @@ export function SettingsPage() {
 
   const [showResetModal, setShowResetModal] = useState(false);
   const [resetConfirmText, setResetConfirmText] = useState('');
+  const [syncingPublic, setSyncingPublic] = useState(false);
+
+  const handleSyncPublicCatalog = async () => {
+    setSyncingPublic(true);
+    try {
+      const counts = await syncAllPublicData();
+      showToast(
+        isAr
+          ? `تمت مزامنة الموقع العام: ${counts.laptops} حاسوب، ${counts.pieces} قطعة، ${counts.repairs} ملف صيانة، ${counts.orders} طلبية`
+          : `Site public synchronisé : ${counts.laptops} laptops, ${counts.pieces} pièces, ${counts.repairs} dossiers SAV, ${counts.orders} commandes.`,
+        'success'
+      );
+    } catch (err) {
+      console.error('Public sync error:', err);
+      showToast(isAr ? 'تعذر مزامنة الموقع العام' : 'Erreur lors de la synchronisation publique', 'error');
+    } finally {
+      setSyncingPublic(false);
+    }
+  };
 
   const handleSave = () => {
     showToast(isAr ? 'تم حفظ الإعدادات بنجاح' : 'Paramètres enregistrés avec succès', 'success');
@@ -359,6 +380,22 @@ export function SettingsPage() {
 
           <div className="card-body">
             <DataSync />
+            <div style={{ marginTop: '14px', paddingTop: '14px', borderTop: '1px solid var(--border-secondary)' }}>
+              <button
+                className="btn btn-secondary"
+                type="button"
+                disabled={syncingPublic}
+                onClick={handleSyncPublicCatalog}
+                style={{ width: '100%', justifyContent: 'center', gap: '8px' }}
+              >
+                <RefreshCw size={16} className={syncingPublic ? 'spin' : ''} />
+                <span>
+                  {syncingPublic
+                    ? (isAr ? 'جاري المزامنة...' : 'Synchronisation en cours...')
+                    : (isAr ? 'مزامنة الكتالوج والمتابعة للموقع العام' : 'Synchroniser le Catalogue & Suivi Public')}
+                </span>
+              </button>
+            </div>
           </div>
         </div>
 
@@ -416,7 +453,7 @@ export function SettingsPage() {
 
       {/* Reset Data Confirmation Modal */}
       {showResetModal && (
-        <div className="laptop-modal-overlay" onClick={() => setShowResetModal(false)}>
+        <div className="laptop-modal-overlay">
           <div className="laptop-modal-content" style={{ maxWidth: '500px' }} onClick={(e) => e.stopPropagation()}>
             <div className="laptop-modal-header">
               <div className="laptop-modal-title" style={{ color: '#ef4444' }}>
@@ -497,16 +534,20 @@ export function SettingsPage() {
         }
 
         .save-btn {
-          display: flex;
+          display: inline-flex;
           align-items: center;
+          justify-content: center;
           gap: 8px;
-          padding: 10px 24px;
+          min-height: 42px;
+          padding: 0 22px;
           border-radius: 12px;
-          background: #0055ff;
+          border: 1px solid transparent;
+          background: linear-gradient(135deg, #0057FF 0%, #0044CC 100%);
           color: #ffffff;
           font-weight: 600;
-          font-size: 0.9rem;
-          box-shadow: 0 4px 14px rgba(0, 85, 255, 0.35);
+          font-size: 0.88rem;
+          box-shadow: 0 4px 14px rgba(0, 87, 255, 0.28);
+          box-sizing: border-box;
         }
 
         /* 2-Column Grid Layout */

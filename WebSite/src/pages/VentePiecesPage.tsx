@@ -4,14 +4,16 @@ import { useLanguage } from '../lib/i18n';
 import { getPublishedPieces, submitWebOrder, type WebsitePiece } from '../lib/firebase';
 import { formatImageUrl } from '../lib/imageUtils';
 import { useCart } from '../lib/CartContext';
+import { useToast } from '../lib/ToastContext';
 import {
   Cpu, Search, Loader2, Package, Tag, Shield,
   ShoppingCart, X, CheckCircle, Phone, User, MapPin, MessageSquare
 } from 'lucide-react';
 
 export default function VentePiecesPage() {
-  const { t, lang } = useLanguage();
+  const { lang } = useLanguage();
   const { addToCart } = useCart();
+  const { showToast } = useToast();
   const isAr = lang === 'ar';
   const [pieces, setPieces] = useState<WebsitePiece[]>([]);
   const [loading, setLoading] = useState(true);
@@ -85,8 +87,9 @@ export default function VentePiecesPage() {
         notes: orderForm.notes || undefined,
       });
       setOrderSuccess(orderId);
-    } catch (err) {
+    } catch (err: any) {
       console.error('Order error:', err);
+      showToast(err?.message || (isAr ? 'حدث خطأ أثناء إرسال الطلب' : 'Erreur lors de la validation de la commande.'), 'error');
     } finally {
       setOrderSubmitting(false);
     }
@@ -212,6 +215,7 @@ export default function VentePiecesPage() {
                             name: piece.name,
                             price: piece.price,
                             image: piece.image,
+                            maxStock: piece.stock,
                             specs: [piece.brand, piece.ref].filter(Boolean).join(' • '),
                             type: 'piece'
                           }, e)}

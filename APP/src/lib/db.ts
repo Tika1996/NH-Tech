@@ -55,7 +55,7 @@ export interface Sale {
     updatedAt: Date;
 }
 
-export class QalbiDatabase extends Dexie {
+export class NHTechDatabase extends Dexie {
     products!: Table<Product>;
     services!: Table<Service>;
     customers!: Table<Customer>;
@@ -133,10 +133,15 @@ export class QalbiDatabase extends Dexie {
         this.version(9).stores({
             repairs: 'id, customerName, customerPhone, status, depositDate, trackingCode'
         });
+
+        // Version 10: Add partnerTransactions table (Supplier stock purchases & Client/Supplier ledger)
+        this.version(10).stores({
+            partnerTransactions: 'id, partnerId, entryType, dateStr'
+        });
     }
 }
 
-export const db = new QalbiDatabase();
+export const db = new NHTechDatabase();
 
 // Handle version upgrade failures gracefully
 db.on('blocked', () => {
@@ -194,7 +199,7 @@ export async function purgeAllLocalData(): Promise<void> {
             'stockMovements', 'reservations', 'attendance', 'leaves', 'auditLogs',
             'inscriptions', 'locations', 'hrTasks', 'sessions', 'materialMovements',
             'laptops', 'pieces', 'invoices', 'orders', 'transactions_laptops',
-            'transactions_pieces', 'repairs'
+            'transactions_pieces', 'repairs', 'partnerTransactions'
         ];
         for (const name of tableNames) {
             try {

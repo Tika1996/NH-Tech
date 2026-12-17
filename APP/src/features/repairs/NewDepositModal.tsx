@@ -215,6 +215,8 @@ export function NewDepositModal({ onClose, onCreated }: NewDepositModalProps) {
 
       const { set } = await import('../../lib/firebaseOps');
       await set('repairs', repairId, newRepair);
+      const { syncPublicRepair } = await import('../../lib/publicSync');
+      await syncPublicRepair(newRepair);
 
       setCreatedRepair(newRepair as RepairDossier);
       setShowSlip(true);
@@ -241,7 +243,7 @@ export function NewDepositModal({ onClose, onCreated }: NewDepositModalProps) {
   }
 
   return (
-    <div className="nh-modal-backdrop" onClick={onClose}>
+    <div className="nh-modal-backdrop">
       <div className="nh-modern-modal" onClick={e => e.stopPropagation()}>
         {/* Header */}
         <div className="nh-modal-header">

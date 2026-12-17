@@ -23,11 +23,16 @@ import {
   Bell,
   BellOff,
   RotateCcw,
-  Edit2
+  Edit2,
+  Mail,
+  MessageSquare,
+  Trash2,
+  ExternalLink
 } from 'lucide-react';
 import { generateNextId } from '../../lib/idGenerator';
 import { recordSaleCustomer } from '../../lib/customersStore';
-import { getAll, update, getById, set } from '../../lib/firebaseOps';
+import { getAll, update, getById, set, remove } from '../../lib/firebaseOps';
+import { syncPublicOrder, syncPublicLaptop, syncPublicPiece } from '../../lib/publicSync';
 import type { PosSaleTransaction } from '../../components/pos/PosCartModal';
 import { usePermissions } from '../../hooks/usePermissions';
 
@@ -122,6 +127,28 @@ export function CommandesPage() {
 
   const [orders, setOrders] = useState<WebOrder[]>(INITIAL_WEB_ORDERS);
   const [invoices, setInvoices] = useState<PosSaleTransaction[]>([]);
+  const [activeMainTab, setActiveMainTab] = useState<'orders' | 'messages'>('orders');
+  const [contactMessages, setContactMessages] = useState<any[]>([]);
+  const [messagesLoading, setMessagesLoading] = useState(false);
+
+  const loadContactMessages = async () => {
+    setMessagesLoading(true);
+    try {
+      const msgs = await getAll<any>('contact_messages');
+      if (Array.isArray(msgs)) {
+        msgs.sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
+        setContactMessages(msgs);
+      }
+    } catch (err) {
+      console.warn('Contact messages load notice:', err);
+    } finally {
+      setMessagesLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadContactMessages();
+  }, []);
 
   // Sync with invoices to automatically detect returned web invoices
   useEffect(() => {
@@ -136,32 +163,36 @@ export function CommandesPage() {
 
   // Real-time sync with ordersStore (Firestore onSnapshot)
   useEffect(() => {
-    // Also import ordersStore
+    let mounted = true;
+    let unsub: (() => void) | undefined;
+
     import('../../lib/ordersStore').then(({ subscribeOrders, getOrders, markAllOrdersSeen }) => {
-      // Initial load from store
+      if (!mounted) return;
       const rawOrders = getOrders();
       if (rawOrders.length > 0) {
         setOrders(normalizeOrders(rawOrders));
       }
 
-      // Mark as seen when visiting the page
       markAllOrdersSeen();
 
-      // Subscribe to real-time updates
-      const unsub = subscribeOrders(() => {
+      unsub = subscribeOrders(() => {
+        if (!mounted) return;
         const freshOrders = getOrders();
         setOrders(normalizeOrders(freshOrders));
       });
-
-      return unsub;
     });
 
     // Fallback: also do a one-time getAll in case ordersStore hasn't loaded yet
     getAll<any>('orders').then(data => {
-      if (data && data.length > 0) {
+      if (mounted && data && data.length > 0) {
         setOrders(prev => prev.length > 0 ? prev : normalizeOrders(data));
       }
     }).catch(err => console.warn('Orders fallback load notice:', err));
+
+    return () => {
+      mounted = false;
+      unsub?.();
+    };
   }, []);
 
   // Mark orders seen every time user visits
@@ -409,6 +440,7 @@ export function CommandesPage() {
     try {
       await update('orders', selectedOrder.id, updatedOrder);
       await syncInvoiceForOrder(updatedOrder, selectedOrder.status === 'delivered' ? 'Payée' : 'En livraison');
+      syncPublicOrder(updatedOrder);
       showToast(isAr ? 'تم تعديل الطلبية وتحديث الفاتورة بنجاح' : 'Commande Web modifiée et sauvegardée avec succès !', 'success');
     } catch (e) {
       console.warn('Failed to save edited order:', e);
@@ -455,31 +487,67 @@ export function CommandesPage() {
     const targetOrder = orders.find(o => o.id === orderId);
     if (!targetOrder) return;
 
+    const now = new Date();
+    const ensuredDateStr = targetOrder.dateStr || now.toLocaleDateString('fr-FR');
+    const ensuredTimeStr = targetOrder.timeStr || now.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+
     const newHistory = recordStatusHistory(
       targetOrder,
       'confirmed',
       { fr: 'Commande confirmée — En cours de préparation & emballage', ar: 'تم تأكيد الطلب — قيد التغليف والتجهيز' }
     );
 
-    try {
-      await update('orders', orderId, { status: 'confirmed', history: newHistory });
+    // Enrich items with real purchaseUnitPrice & deduct stock once
+    let enrichedItems = targetOrder.items ? [...targetOrder.items] : [];
 
-      // Automatically deduct stock for each item in the order
-      if (targetOrder.items && targetOrder.items.length > 0) {
-        for (const item of targetOrder.items) {
-          if (!item.productId) continue;
+    try {
+      if (enrichedItems.length > 0) {
+        const updatedItems: WebOrder['items'] = [];
+        for (const item of enrichedItems) {
+          if (!item.productId) {
+            updatedItems.push(item);
+            continue;
+          }
           const collectionName = item.productType === 'laptop' ? 'laptops' : 'pieces';
           const existingProduct = await getById<any>(collectionName, item.productId);
           if (existingProduct) {
             const currentStock = existingProduct.stock ?? 1;
             const newStock = Math.max(0, currentStock - (item.quantity || 1));
+            const updatedProd = { ...existingProduct, stock: newStock };
             await update(collectionName, item.productId, { stock: newStock });
+            if (collectionName === 'laptops') syncPublicLaptop(updatedProd);
+            else syncPublicPiece(updatedProd);
+
+            updatedItems.push({
+              ...item,
+              purchaseUnitPrice: item.purchaseUnitPrice || Number(existingProduct.purchasePrice || 0),
+            });
+          } else {
+            updatedItems.push(item);
           }
         }
+        enrichedItems = updatedItems;
       }
 
-      // Automatically generate official invoice in 'invoices' collection
-      await syncInvoiceForOrder(targetOrder, 'En livraison');
+      await update('orders', orderId, {
+        status: 'confirmed',
+        history: newHistory,
+        dateStr: ensuredDateStr,
+        timeStr: ensuredTimeStr,
+        items: enrichedItems,
+      });
+
+      const confirmedOrder: WebOrder = {
+        ...targetOrder,
+        status: 'confirmed',
+        history: newHistory,
+        dateStr: ensuredDateStr,
+        timeStr: ensuredTimeStr,
+        items: enrichedItems,
+      };
+
+      await syncInvoiceForOrder(confirmedOrder, 'En livraison');
+      syncPublicOrder(confirmedOrder);
     } catch (err) {
       console.warn('Failed to update order status or stock in Firestore:', err);
     }
@@ -499,6 +567,9 @@ export function CommandesPage() {
           return {
             ...ord,
             status: 'confirmed',
+            dateStr: ensuredDateStr,
+            timeStr: ensuredTimeStr,
+            items: enrichedItems,
             history: newHistory
           };
         }
@@ -543,6 +614,13 @@ export function CommandesPage() {
         trackingNumber: fullTracking,
         history: newHistory
       });
+      syncPublicOrder({
+        ...shippingOrder,
+        status: 'shipping',
+        trackingNumber: fullTracking,
+        shippingCompany: carrier,
+        history: newHistory,
+      });
     } catch (err) {
       console.warn('Failed to update order status in Firestore:', err);
     }
@@ -569,6 +647,7 @@ export function CommandesPage() {
     try {
       await update('orders', orderId, { status: 'delivered', history: newHistory });
       await syncInvoiceForOrder(targetOrder, 'Payée');
+      syncPublicOrder({ ...targetOrder, status: 'delivered', history: newHistory });
     } catch (err) {
       console.warn('Failed to update order status in Firestore:', err);
     }
@@ -579,12 +658,17 @@ export function CommandesPage() {
     showToast(isAr ? 'تم إكمال الطلبية وتسليمها وتأكيد دفع الفاتورة!' : 'Commande livrée & Facture payée avec succès !', 'success');
   };
 
-  // Action: Cancel Order & Restore Stock & Mark Invoice Annulée
+  // Action: Cancel Order & Restore Stock (ONLY if stock was previously deducted) & Mark Invoice Annulée
   const handleCancelOrder = async (orderId: string) => {
     const targetOrder = orders.find(o => o.id === orderId);
     if (!targetOrder) return;
 
-    if (!confirm(isAr ? 'هل أنت تأكد من إلغاء هذه الطلبية وإعادة الكمية للمخزون؟' : 'Voulez-vous vraiment annuler cette commande et réintégrer les articles au stock ?')) return;
+    const wasStockDeducted = ['confirmed', 'shipping', 'delivered'].includes(targetOrder.status);
+    const confirmMsg = wasStockDeducted
+      ? (isAr ? 'هل أنت متأكد من إلغاء هذه الطلبية وإعادة الكمية للمخزون؟' : 'Voulez-vous vraiment annuler cette commande et réintégrer les articles au stock ?')
+      : (isAr ? 'هل أنت متأكد من إلغاء هذه الطلبية؟' : 'Voulez-vous vraiment annuler cette commande ?');
+
+    if (!confirm(confirmMsg)) return;
 
     const newHistory = recordStatusHistory(
       targetOrder,
@@ -595,8 +679,8 @@ export function CommandesPage() {
     try {
       await update('orders', orderId, { status: 'cancelled', history: newHistory });
 
-      // Automatically restore stock back if not already cancelled
-      if (targetOrder.items && targetOrder.items.length > 0 && targetOrder.status !== 'cancelled') {
+      // Only restore stock if the order had already been confirmed/deducted
+      if (wasStockDeducted && targetOrder.items && targetOrder.items.length > 0) {
         for (const item of targetOrder.items) {
           if (!item.productId) continue;
           const collectionName = item.productType === 'laptop' ? 'laptops' : 'pieces';
@@ -605,20 +689,31 @@ export function CommandesPage() {
             const currentStock = existingProduct.stock ?? 0;
             const restoredStock = currentStock + (item.quantity || 1);
             await update(collectionName, item.productId, { stock: restoredStock });
+            const updatedProd = { ...existingProduct, stock: restoredStock };
+            if (collectionName === 'laptops') syncPublicLaptop(updatedProd);
+            else syncPublicPiece(updatedProd);
           }
         }
       }
 
       // Mark invoice as Annulée/Retourné
-      await syncInvoiceForOrder(targetOrder, 'Annulée');
+      if (wasStockDeducted) {
+        await syncInvoiceForOrder(targetOrder, 'Annulée');
+      }
+      syncPublicOrder({ ...targetOrder, status: 'cancelled', history: newHistory });
     } catch (err) {
       console.warn('Failed to update order status or restore stock in Firestore:', err);
     }
 
     setOrders(prev =>
-      prev.map(ord => (ord.id === orderId ? { ...ord, status: 'cancelled' } : ord))
+      prev.map(ord => (ord.id === orderId ? { ...ord, status: 'cancelled', history: newHistory } : ord))
     );
-    showToast(isAr ? 'تم إلغاء الطلبية وإعادة الكمية وتحديث الفاتورة' : 'Commande Web annulée. Stock réintégré & Facture annulée !', 'warning');
+    showToast(
+      wasStockDeducted
+        ? (isAr ? 'تم إلغاء الطلبية وإعادة الكمية وتحديث الفاتورة' : 'Commande Web annulée. Stock réintégré & Facture annulée !')
+        : (isAr ? 'تم إلغاء الطلبية' : 'Commande Web annulée.'),
+      'warning'
+    );
   };
 
   // Action: Refund / Return Web Order
@@ -626,12 +721,18 @@ export function CommandesPage() {
     const targetOrder = orders.find(o => o.id === orderId);
     if (!targetOrder) return;
 
-    if (!window.confirm(isAr ? 'هل أنت تأكد من استرجاع وإلغاء إيراد هذه الطلبية؟' : 'Confirmer le remboursement de cette commande ? Le stock sera réintégré et le chiffre d\'affaires déduit.')) {
+    if (!window.confirm(isAr ? 'هل أنت متأكد من استرجاع وإلغاء إيراد هذه الطلبية؟' : 'Confirmer le remboursement de cette commande ? Le stock sera réintégré et le chiffre d\'affaires déduit.')) {
       return;
     }
 
+    const newHistory = recordStatusHistory(
+      targetOrder,
+      'returned',
+      { fr: 'Commande retournée / remboursée', ar: 'طلب مسترجَع ومسترد' }
+    );
+
     try {
-      await update('orders', orderId, { status: 'returned', isRefunded: true });
+      await update('orders', orderId, { status: 'returned', isRefunded: true, history: newHistory });
 
       // Automatically restore stock back
       if (targetOrder.items && targetOrder.items.length > 0) {
@@ -643,12 +744,16 @@ export function CommandesPage() {
             const currentStock = existingProduct.stock ?? 0;
             const restoredStock = currentStock + (item.quantity || 1);
             await update(collectionName, item.productId, { stock: restoredStock });
+            const updatedProd = { ...existingProduct, stock: restoredStock };
+            if (collectionName === 'laptops') syncPublicLaptop(updatedProd);
+            else syncPublicPiece(updatedProd);
           }
         }
       }
 
       // Mark invoice as Retourné
       await syncInvoiceForOrder(targetOrder, 'Retourné');
+      syncPublicOrder({ ...targetOrder, status: 'returned', history: newHistory });
     } catch (err) {
       console.warn('Failed to process refund in Firestore:', err);
     }
@@ -657,6 +762,39 @@ export function CommandesPage() {
       prev.map(ord => (ord.id === orderId ? { ...ord, status: 'returned', isRefunded: true } : ord))
     );
     showToast(isAr ? 'تم تسجيل الاسترجاع وتحديث الستوك والمدخول' : 'Commande marquée comme Remboursée & Stock réintégré !', 'warning');
+  };
+
+  const unreadMessagesCount = useMemo(
+    () => contactMessages.filter(m => m.status !== 'read' && m.status !== 'resolved').length,
+    [contactMessages]
+  );
+
+  const handleMarkMessageStatus = async (msgId: string, newStatus: 'read' | 'resolved') => {
+    try {
+      await update('contact_messages', msgId, { status: newStatus });
+      setContactMessages(prev => prev.map(m => (m.id === msgId ? { ...m, status: newStatus } : m)));
+      showToast(
+        newStatus === 'resolved'
+          ? t('Message marqué comme traité', 'تم تحديد الرسالة كمعالجة', 'Message marked as resolved')
+          : t('Message marqué comme lu', 'تم تحديد الرسالة كمقروءة', 'Message marked as read'),
+        'success'
+      );
+    } catch (err) {
+      console.warn('Update message status error:', err);
+      showToast(t('Erreur lors de la mise à jour', 'خطأ أثناء التحديث', 'Update error'), 'error');
+    }
+  };
+
+  const handleDeleteMessage = async (msgId: string) => {
+    if (!confirm(t('Supprimer ce message de contact ?', 'حذف هذه الرسالة؟', 'Delete this contact message?'))) return;
+    try {
+      await remove('contact_messages', msgId);
+      setContactMessages(prev => prev.filter(m => m.id !== msgId));
+      showToast(t('Message supprimé', 'تم حذف الرسالة', 'Message deleted'), 'info');
+    } catch (err) {
+      console.warn('Delete message error:', err);
+      showToast(t('Erreur lors de la suppression', 'خطأ أثناء الحذف', 'Delete error'), 'error');
+    }
   };
 
   const getStatusBadge = (status: WebOrder['status']) => {
@@ -708,6 +846,183 @@ export function CommandesPage() {
         </button>
       </div>
 
+      {/* Tab Switcher: Commandes Web vs Messages Contact */}
+      <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+        <button
+          type="button"
+          onClick={() => setActiveMainTab('orders')}
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '8px',
+            padding: '10px 18px',
+            borderRadius: '12px',
+            border: activeMainTab === 'orders' ? '1px solid #0055ff' : '1px solid var(--border-secondary)',
+            background: activeMainTab === 'orders' ? '#0055ff' : 'var(--bg-elevated)',
+            color: activeMainTab === 'orders' ? '#ffffff' : 'var(--text-primary)',
+            fontWeight: 700,
+            fontSize: '0.86rem',
+            cursor: 'pointer',
+          }}
+        >
+          <ShoppingBag size={16} />
+          <span>{t('Commandes Web', 'طلبيات الموقع', 'Web Orders')} ({orders.length})</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => { setActiveMainTab('messages'); loadContactMessages(); }}
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '8px',
+            padding: '10px 18px',
+            borderRadius: '12px',
+            border: activeMainTab === 'messages' ? '1px solid #0055ff' : '1px solid var(--border-secondary)',
+            background: activeMainTab === 'messages' ? '#0055ff' : 'var(--bg-elevated)',
+            color: activeMainTab === 'messages' ? '#ffffff' : 'var(--text-primary)',
+            fontWeight: 700,
+            fontSize: '0.86rem',
+            cursor: 'pointer',
+          }}
+        >
+          <MessageSquare size={16} />
+          <span>{t('Messages Contact', 'رسائل الزبائن', 'Contact Messages')}</span>
+          {unreadMessagesCount > 0 && (
+            <span style={{
+              background: '#ef4444',
+              color: '#ffffff',
+              fontSize: '0.72rem',
+              fontWeight: 800,
+              padding: '2px 7px',
+              borderRadius: '999px',
+            }}>
+              {unreadMessagesCount}
+            </span>
+          )}
+        </button>
+      </div>
+
+      {activeMainTab === 'messages' ? (
+        <div className="table-card">
+          {messagesLoading ? (
+            <div className="empty-state">
+              <Clock size={36} />
+              <h3>{t('Chargement des messages...', 'جاري تحميل الرسائل...', 'Loading messages...')}</h3>
+            </div>
+          ) : contactMessages.length === 0 ? (
+            <div className="empty-state">
+              <Mail size={48} />
+              <h3>{t('Aucun message de contact', 'لا توجد رسائل تواصل حالياً', 'No contact messages')}</h3>
+              <p>{t('Les messages envoyés depuis la page Contact du site web apparaîtront ici.', 'ستظهر الرسائل المرسلة من صفحة اتصل بنا هنا.', 'Messages sent from the website Contact page will appear here.')}</p>
+            </div>
+          ) : (
+            <div className="table-scroll">
+              <table className="orders-table">
+                <thead>
+                  <tr>
+                    <th>{t('Date', 'التاريخ', 'Date')}</th>
+                    <th>{t('Client', 'الزبون', 'Client')}</th>
+                    <th>{t('Sujet', 'الموضوع', 'Subject')}</th>
+                    <th>{t('Message', 'الرسالة', 'Message')}</th>
+                    <th>{t('Statut', 'الحالة', 'Status')}</th>
+                    <th style={{ textAlign: 'right' }}>{t('Actions', 'الإجراءات', 'Actions')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {contactMessages.map(msg => {
+                    const cleanPhone = String(msg.phone || '').replace(/\D/g, '');
+                    const waPhone = cleanPhone.startsWith('0') ? `213${cleanPhone.slice(1)}` : cleanPhone;
+                    const isUnread = msg.status !== 'read' && msg.status !== 'resolved';
+                    return (
+                      <tr key={msg.id} className={isUnread ? 'row-pending-alert' : ''}>
+                        <td>
+                          <div className="date-time-cell">
+                            <span className="date-text"><Calendar size={13} /> {msg.dateStr || '-'}</span>
+                            <span className="time-text"><Clock size={12} /> {msg.timeStr || ''}</span>
+                          </div>
+                        </td>
+                        <td>
+                          <div className="customer-cell">
+                            <span className="cust-name">{msg.name || '-'}</span>
+                            <span className="cust-sub"><Phone size={11} /> {msg.phone || '-'}</span>
+                            {msg.email && <span className="cust-sub"><Mail size={11} /> {msg.email}</span>}
+                          </div>
+                        </td>
+                        <td>
+                          <span className="payment-pill" style={{ fontWeight: 700 }}>{msg.subject || 'général'}</span>
+                        </td>
+                        <td style={{ maxWidth: '360px', whiteSpace: 'pre-wrap', lineHeight: 1.45 }}>
+                          {msg.message}
+                        </td>
+                        <td>
+                          <span className={`status-badge ${msg.status === 'resolved' ? 'status-delivered' : isUnread ? 'status-pending' : 'status-confirmed'}`}>
+                            <span>
+                              {msg.status === 'resolved'
+                                ? t('Traité', 'تمت المعالجة', 'Resolved')
+                                : isUnread
+                                ? t('Non lu', 'غير مقروء', 'Unread')
+                                : t('Lu', 'مقروء', 'Read')}
+                            </span>
+                          </span>
+                        </td>
+                        <td style={{ textAlign: 'right' }}>
+                          <div className="actions-group">
+                            {waPhone && (
+                              <a
+                                href={`https://wa.me/${waPhone}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="btn-action ship-btn"
+                                style={{ textDecoration: 'none', background: '#25D366' }}
+                                title="Répondre sur WhatsApp"
+                              >
+                                <ExternalLink size={13} />
+                                <span>WhatsApp</span>
+                              </a>
+                            )}
+                            {canEdit && isUnread && (
+                              <button
+                                type="button"
+                                className="btn-action ship-btn"
+                                onClick={() => handleMarkMessageStatus(msg.id, 'read')}
+                              >
+                                <Check size={13} />
+                                <span>{t('Lu', 'مقروء', 'Read')}</span>
+                              </button>
+                            )}
+                            {canEdit && msg.status !== 'resolved' && (
+                              <button
+                                type="button"
+                                className="btn-action confirm-btn"
+                                onClick={() => handleMarkMessageStatus(msg.id, 'resolved')}
+                              >
+                                <CheckCircle2 size={13} />
+                                <span>{t('Traité', 'تمت المعالجة', 'Resolve')}</span>
+                              </button>
+                            )}
+                            {canDelete && (
+                              <button
+                                type="button"
+                                className="btn-action cancel-btn"
+                                title={t('Supprimer', 'حذف', 'Delete')}
+                                onClick={() => handleDeleteMessage(msg.id)}
+                              >
+                                <Trash2 size={13} />
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      ) : (
+        <>
       {/* KPI Metric Cards */}
       <div className="kpi-grid">
         <div className="kpi-card highlight-orange">
@@ -947,13 +1262,15 @@ export function CommandesPage() {
           </div>
         )}
       </div>
+        </>
+      )}
 
       {/* Order Details & Edit Modal */}
       {showDetailModal && selectedOrder && editOrderData && (() => {
         const isReadOnly = selectedOrder.status === 'delivered' || selectedOrder.status === 'cancelled' || selectedOrder.status === 'returned' || selectedOrder.isRefunded;
 
         return createPortal(
-          <div className="modal-backdrop open" onClick={() => setShowDetailModal(false)}>
+          <div className="modal-backdrop open">
             <div className="modal-container" style={{ maxWidth: '680px' }} onClick={(e) => e.stopPropagation()}>
               <div className="modal-header">
                 <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
@@ -1216,7 +1533,7 @@ export function CommandesPage() {
 
       {/* Shipping / Tracking Modal */}
       {shippingOrder && createPortal(
-        <div className="modal-backdrop open" onClick={() => setShippingOrder(null)}>
+        <div className="modal-backdrop open">
           <div className="modal-container" style={{ maxWidth: '500px' }} onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>

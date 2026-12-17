@@ -45,6 +45,7 @@ import {
 } from '../../lib/firebase';
 import { REPAIR_STATUS_CONFIG } from './RepairsPage';
 import { DepositSlip } from './DepositSlip';
+import { syncPublicRepair } from '../../lib/publicSync';
 
 interface RepairDetailModalProps {
   repair: RepairDossier;
@@ -152,7 +153,9 @@ export function RepairDetailModal({ repair: initialRepair, onClose, onUpdated }:
     setSaving(true);
     try {
       await repairsCollection.update(repair.id, updates);
-      setRepair(prev => ({ ...prev, ...updates }));
+      const updatedRepair = { ...repair, ...updates };
+      setRepair(updatedRepair);
+      syncPublicRepair(updatedRepair);
       onUpdated();
       showToast(isAr ? 'تم تحديث الملف' : 'Dossier mis à jour !', 'success');
     } catch (err) {
@@ -311,7 +314,7 @@ export function RepairDetailModal({ repair: initialRepair, onClose, onUpdated }:
   }
 
   return (
-    <div className="nh-modal-backdrop" onClick={onClose}>
+    <div className="nh-modal-backdrop">
       <div className="nh-modern-modal" onClick={e => e.stopPropagation()} style={{ maxWidth: 740 }}>
         {/* Header */}
         <div className="nh-modal-header">

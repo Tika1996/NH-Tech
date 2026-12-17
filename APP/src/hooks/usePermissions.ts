@@ -1,17 +1,25 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useAppStore } from '../store/appStore';
-import { getUserPermissions, userHasModuleAccess } from '../lib/rolesStore';
+import { getUserPermissions, subscribePermissionsChange, userHasModuleAccess } from '../lib/rolesStore';
 import type { ModuleKey, ModulePermissions, UserPermissions } from '../types/permissions';
 
 export function usePermissions() {
   const { currentUser } = useAppStore();
+  const [revision, setRevision] = useState(0);
+
+  useEffect(() => {
+    return subscribePermissionsChange(() => {
+      setRevision(r => r + 1);
+    });
+  }, []);
 
   const userId = currentUser?.id;
   const roleId = currentUser?.role;
 
   const permissions: UserPermissions = useMemo(() => {
     return getUserPermissions(userId, roleId);
-  }, [userId, roleId]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userId, roleId, revision]);
 
   const isAdmin = roleId === 'admin';
 

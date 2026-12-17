@@ -154,7 +154,7 @@ export function LoginPage() {
     if (!isFirebaseConfigured() || isDemoMode) {
       try {
         const { verifyOfflineCredentials, updateOfflineUser } = await import('../../lib/offlineAuth');
-        const offlineUser = verifyOfflineCredentials(email, password);
+        const offlineUser = await verifyOfflineCredentials(email, password);
 
         if (offlineUser) {
           const resolveStaffId = async () => {
@@ -237,7 +237,7 @@ export function LoginPage() {
       // Si Firebase échoue (compte local non synchronisé ou hors ligne), tenter la vérification locale
       try {
         const { verifyOfflineCredentials } = await import('../../lib/offlineAuth');
-        const offlineUser = verifyOfflineCredentials(email, password);
+        const offlineUser = await verifyOfflineCredentials(email, password);
 
         if (offlineUser) {
           console.log('[LOGIN] Connexion locale réussie (fallback si compte non synchronisé Firebase)');
@@ -245,7 +245,7 @@ export function LoginPage() {
             id: offlineUser.staffId || offlineUser.uid || 'staff_admin',
             name: offlineUser.displayName || offlineUser.email.split('@')[0],
             email: offlineUser.email,
-            role: offlineUser.role || 'admin',
+            role: offlineUser.role || 'staff',
           });
 
           if (window.location.protocol === 'file:') {
@@ -320,20 +320,20 @@ export function LoginPage() {
         id: currentStaff.id,
         name: currentStaff.name || displayName || userEmail.split('@')[0],
         email: userEmail,
-        role: currentStaff.role || 'admin',
+        role: currentStaff.role || 'staff',
       };
 
       if (passwordInput) {
         try {
           const { saveOfflineCredentials } = await import('../../lib/offlineAuth');
-          saveOfflineCredentials({
+          await saveOfflineCredentials({
             uid,
             email: userEmail,
             displayName: userData.name,
             role: userData.role,
             staffId: currentStaff.id,
             firebaseUid: uid,
-          } as any, passwordInput);
+          }, passwordInput);
         } catch {}
       }
 

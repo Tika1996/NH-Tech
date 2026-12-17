@@ -1,8 +1,8 @@
 import { useEffect, useState, useRef, useMemo } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { useLanguage } from '../lib/i18n';
 import { useToast } from '../lib/ToastContext';
-import { getPublishedLaptops, getPublishedPieces, type WebsiteLaptop, type WebsitePiece } from '../lib/firebase';
+import { getPublishedLaptops, getPublishedPieces, subscribeNewsletter, type WebsiteLaptop, type WebsitePiece } from '../lib/firebase';
 import { formatImageUrl } from '../lib/imageUtils';
 import { useCart } from '../lib/CartContext';
 import { ClientSpaceModal } from '../components/ClientSpaceModal';
@@ -43,8 +43,11 @@ function Counter({ end, prefix = '+', suffix = '' }: { end: number; prefix?: str
 }
 
 export default function HomePage() {
-  const { t, lang } = useLanguage();
+  const { lang } = useLanguage();
+  const location = useLocation();
   const isAr = lang === 'ar';
+  const isEn = lang === 'en';
+  const tr = (fr: string, ar: string, en: string) => (isAr ? ar : isEn ? en : fr);
   const { showToast } = useToast();
   const { addToCart } = useCart();
 
@@ -52,28 +55,40 @@ export default function HomePage() {
   const [pieces, setPieces] = useState<WebsitePiece[]>([]);
   const [openFaq, setOpenFaq] = useState<number | null>(0);
   const [newsletterEmail, setNewsletterEmail] = useState('');
+  const [newsletterSubmitting, setNewsletterSubmitting] = useState(false);
 
   const [trackingOpen, setTrackingOpen] = useState(false);
   const [prefilledTrackingCode, setPrefilledTrackingCode] = useState('');
   const [prefilledTrackingPhone, setPrefilledTrackingPhone] = useState('');
 
   useEffect(() => {
-    // Auto-detect tracking code and phone parameters from QR codes or direct links
-    const hashStr = window.location.hash || '';
-    const searchStr = window.location.search || '';
-    const combined = hashStr + searchStr;
-    const matchCode = combined.match(/[?&](?:track|code)=([^&]+)/i);
-    const matchPhone = combined.match(/[?&]phone=([^&]+)/i);
-    if (matchCode && matchCode[1]) {
-      const code = decodeURIComponent(matchCode[1]);
-      setPrefilledTrackingCode(code);
-      if (matchPhone && matchPhone[1]) {
-        const phone = decodeURIComponent(matchPhone[1]);
-        setPrefilledTrackingPhone(phone);
+    const detectTrackingFromUrl = () => {
+      const searchParams = new URLSearchParams(window.location.search || '');
+      const rawHash = window.location.hash || '';
+      const hashQueryIdx = rawHash.indexOf('?');
+      const hashParams = new URLSearchParams(hashQueryIdx !== -1 ? rawHash.slice(hashQueryIdx + 1) : '');
+
+      const pickParam = (key: string) =>
+        (hashParams.get(key) || searchParams.get(key) || '').split('#')[0].trim();
+
+      const code = pickParam('track') || pickParam('code');
+      const phone = pickParam('phone');
+
+      if (code) {
+        setPrefilledTrackingCode(code);
+        if (phone) {
+          setPrefilledTrackingPhone(phone);
+        }
+        setTrackingOpen(true);
       }
-      setTrackingOpen(true);
-    }
-  }, []);
+    };
+
+    detectTrackingFromUrl();
+    window.addEventListener('hashchange', detectTrackingFromUrl);
+    return () => {
+      window.removeEventListener('hashchange', detectTrackingFromUrl);
+    };
+  }, [location.search, location.hash]);
 
   useEffect(() => {
     Promise.all([getPublishedLaptops(), getPublishedPieces()])
@@ -87,36 +102,36 @@ export default function HomePage() {
   const services = [
     {
       icon: Laptop,
-      title: isAr ? 'لابتوبات فاخرة' : 'Laptops Premium',
-      desc: isAr ? 'أفضل الماركات بأفضل الأسعار.' : 'Les meilleures marques aux meilleurs prix.',
+      title: tr('Laptops Premium', 'لابتوبات فاخرة', 'Premium Laptops'),
+      desc: tr('Les meilleures marques aux meilleurs prix.', 'أفضل الماركات بأفضل الأسعار.', 'Top brands at competitive prices.'),
       link: '/vente-laptops'
     },
     {
       icon: Cpu,
-      title: isAr ? 'قطع غيار أصلية' : 'Pièces d\'origine',
-      desc: isAr ? 'مكونات معتمدة ومتوافقة 100%.' : 'Composants certifiés compatibles.',
+      title: tr('Pièces d\'origine', 'قطع غيار أصلية', 'Genuine Parts'),
+      desc: tr('Composants certifiés compatibles.', 'مكونات معتمدة ومتوافقة 100%.', 'Certified 100% compatible components.'),
       link: '/vente-pieces'
     },
     {
       icon: Truck,
-      title: isAr ? 'توصيل سريع' : 'Livraison Rapide',
-      desc: isAr ? 'توصيل آمن إلى كل الولايات.' : 'Livraison sécurisée partout.',
+      title: tr('Livraison Rapide', 'توصيل سريع', 'Fast Delivery'),
+      desc: tr('Livraison sécurisée partout.', 'توصيل آمن إلى كل الولايات.', 'Secure delivery across all wilayas.'),
       link: '/vente-laptops'
     },
     {
       icon: Lock,
-      title: isAr ? 'دفع آمن' : 'Paiement Sécurisé',
-      desc: isAr ? 'دفع 100% آمن ومرن عند الاستلام.' : 'Paiement 100% sécurisé et flexible.',
+      title: tr('Paiement Sécurisé', 'دفع آمن', 'Secure Payment'),
+      desc: tr('Paiement 100% sécurisé et flexible.', 'دفع 100% آمن ومرن عند الاستلام.', '100% secure cash on delivery.'),
       link: '/vente-pieces'
     }
   ];
 
   const steps = [
-    { num: 1, title: isAr ? 'اختر' : 'Choisissez', desc: isAr ? 'منتجك أو خدمتك' : 'Votre produit ou service' },
-    { num: 2, title: isAr ? 'اطلب' : 'Commandez', desc: isAr ? 'عبر الإنترنت بأمان' : 'En ligne en toute sécurité' },
-    { num: 3, title: isAr ? 'نجهز طلبك' : 'Nous préparons', desc: isAr ? 'طلبك بكل عناية' : 'Votre commande avec soin' },
-    { num: 4, title: isAr ? 'نوصل لك' : 'Nous livrons', desc: isAr ? 'سريع وآمن' : 'Rapide et sécurisé' },
-    { num: 5, title: isAr ? 'استمتع بجهازك' : 'Vous profitez', desc: isAr ? 'رضاك مضمون' : 'Satisfait ou remboursé' },
+    { num: 1, title: tr('Choisissez', 'اختر', 'Choose'), desc: tr('Votre produit ou service', 'منتجك أو خدمتك', 'Your product or service') },
+    { num: 2, title: tr('Commandez', 'اطلب', 'Order'), desc: tr('En ligne en toute sécurité', 'عبر الإنترنت بأمان', 'Safely online') },
+    { num: 3, title: tr('Nous préparons', 'نجهز طلبك', 'We Prepare'), desc: tr('Votre commande avec soin', 'طلبك بكل عناية', 'Your order with care') },
+    { num: 4, title: tr('Nous livrons', 'نوصل لك', 'We Deliver'), desc: tr('Rapide et sécurisé', 'سريع وآمن', 'Fast and secure') },
+    { num: 5, title: tr('Vous profitez', 'استمتع بجهازك', 'Enjoy'), desc: tr('Satisfait ou remboursé', 'رضاك مضمون', 'Satisfaction guaranteed') },
   ];
 
   const testimonials = [
@@ -178,28 +193,51 @@ export default function HomePage() {
 
   const faqs = [
     {
-      q: isAr ? 'ما هي مواعيد التسليم؟' : 'Quels sont les délais de livraison ?',
-      a: isAr ? 'يتم التوصيل في غضون 24 إلى 48 ساعة في جميع الولايات مع الدفع عند الاستلام.' : 'La livraison est effectuée sous 24h à 48h dans toutes les wilayas avec paiement à la livraison.'
+      q: tr('Quels sont les délais de livraison ?', 'ما هي مواعيد التسليم؟', 'What are the delivery times?'),
+      a: tr('La livraison est effectuée sous 24h à 48h dans toutes les wilayas avec paiement à la livraison.', 'يتم التوصيل في غضون 24 إلى 48 ساعة في جميع الولايات مع الدفع عند الاستلام.', 'Delivery takes 24 to 48 hours across all wilayas with cash on delivery.')
     },
     {
-      q: isAr ? 'كيف يمكنني متابعة طلبي؟' : 'Comment suivre ma commande ?',
-      a: isAr ? 'يمكنك النقر على "متابعة" أعلى الصفحة وإدخال رقم التتبع لمتابعة طلبك مباشرة.' : 'Cliquez sur "Suivi" en haut de la page et entrez votre numéro de commande pour suivre votre colis en temps réel.'
+      q: tr('Comment suivre ma commande ?', 'كيف يمكنني متابعة طلبي؟', 'How can I track my order?'),
+      a: tr('Cliquez sur "Suivi Livraison" en haut de la page et entrez votre numéro de commande et téléphone.', 'يمكنك النقر على "تتبع الشحنة" أعلى الصفحة وإدخال رقم التتبع ورقم الهاتف لمتابعة طلبك مباشرة.', 'Click "Order Tracking" at the top of the page and enter your order ID and phone number.')
     },
     {
-      q: isAr ? 'هل المنتجات مضمونة؟' : 'Les produits sont-ils garantis ?',
-      a: isAr ? 'نعم، جميع المنتجات مصحوبة بضمان رسمي من 12 إلى 36 شهراً.' : 'Oui, tous nos produits bénéficient d\'une garantie officielle de 12 à 36 mois.'
+      q: tr('Les produits sont-ils garantis ?', 'هل المنتجات مضمونة؟', 'Do products come with a warranty?'),
+      a: tr('Oui, tous nos produits bénéficient d\'une garantie officielle de 12 à 36 mois.', 'نعم، جميع المنتجات مصحوبة بضمان رسمي من 12 إلى 36 شهراً.', 'Yes, all our products come with an official 12 to 36 month warranty.')
     },
     {
-      q: isAr ? 'هل يمكنني إرجاع المنتج؟' : 'Puis-je retourner un produit ?',
-      a: isAr ? 'نعم، تتيح سياسة الإرجاع إمكانية استبدال أو إرجاع المنتج خلال 7 أيام.' : 'Oui, notre politique de retour vous permet d\'échanger ou retourner un produit sous 7 jours.'
+      q: tr('Puis-je retourner un produit ?', 'هل يمكنني إرجاع المنتج؟', 'Can I return a product?'),
+      a: tr('Oui, notre politique de retour vous permet d\'échanger ou retourner un produit sous 7 jours.', 'نعم، تتيح سياسة الإرجاع إمكانية استبدال أو إرجاع المنتج خلال 7 أيام.', 'Yes, our return policy lets you exchange or return a product within 7 days.')
     }
   ];
 
-  const handleNewsletterSubmit = (e: React.FormEvent) => {
+  const handleNewsletterSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newsletterEmail.trim()) return;
-    showToast(isAr ? 'تم الاشتراك في النشرة الإخبارية بنجاح!' : 'Merci ! Votre inscription à la newsletter est confirmée.', 'success');
-    setNewsletterEmail('');
+    if (!newsletterEmail.trim() || newsletterSubmitting) return;
+    setNewsletterSubmitting(true);
+    try {
+      await subscribeNewsletter(newsletterEmail, lang);
+      showToast(
+        tr(
+          'Merci ! Votre inscription à la newsletter est confirmée.',
+          'تم الاشتراك في النشرة الإخبارية بنجاح!',
+          'Thank you! Your newsletter subscription is confirmed.'
+        ),
+        'success'
+      );
+      setNewsletterEmail('');
+    } catch (err: any) {
+      console.warn('Newsletter subscribe error:', err);
+      showToast(
+        tr(
+          'Impossible de valider votre inscription. Vérifiez votre email et réessayez.',
+          'تعذر تسجيل الاشتراك. تحقق من البريد الإلكتروني وحاول مجدداً.',
+          'Could not subscribe. Please check your email and try again.'
+        ),
+        'error'
+      );
+    } finally {
+      setNewsletterSubmitting(false);
+    }
   };
 
   return (
@@ -213,23 +251,25 @@ export default function HomePage() {
             <div className="hero-content">
               <div className="nh-hero-tagline">
                 <Sparkles size={14} color="#00F0FF" />
-                {isAr ? 'مرحباً بكم في NH TECH' : 'BIENVENUE CHEZ NH TECH'}
+                {tr('BIENVENUE CHEZ NH TECH', 'مرحباً بكم في NH TECH', 'WELCOME TO NH TECH')}
               </div>
               
               <h1 style={{ fontSize: 'clamp(2.4rem, 4.5vw, 3.8rem)', lineHeight: 1.12, fontWeight: 900, marginBottom: '18px' }}>
-                {isAr ? 'تكنولوجيا تك.' : 'Votre Tech.'}<br />
-                <span className="gradient-text">{isAr ? 'خبرتنا.' : 'Notre Expertise.'}</span>
+                {tr('Votre Tech.', 'تكنولوجيا تك.', 'Your Tech.')}<br />
+                <span className="gradient-text">{tr('Notre Expertise.', 'خبرتنا.', 'Our Expertise.')}</span>
               </h1>
               
               <p className="hero-subtitle" style={{ fontSize: '1.1rem', color: 'var(--text-secondary)', lineHeight: 1.6, marginBottom: '28px', maxWidth: '520px' }}>
-                {isAr
-                  ? 'لابتوبات عالية الأداء، قطع غيار أصلية وخدمة صيانة احترافية.'
-                  : 'Laptops haute performance, pièces d\'origine et service de réparation professionnel.'}
+                {tr(
+                  'Laptops haute performance, pièces d\'origine et service de réparation professionnel.',
+                  'لابتوبات عالية الأداء، قطع غيار أصلية وخدمة صيانة احترافية.',
+                  'High-performance laptops, genuine hardware parts, and professional repair service.'
+                )}
               </p>
               
               <div className="hero-buttons" style={{ display: 'flex', gap: '14px', flexWrap: 'wrap', marginBottom: '36px' }}>
                 <Link to="/vente-laptops" className="btn btn-primary btn-lg" style={{ background: 'var(--gradient-principal)', border: 'none', color: '#FFFFFF', fontWeight: 800 }}>
-                  {isAr ? 'تصفح اللابتوبات' : 'Découvrir nos Laptops'} <ArrowRight size={18} />
+                  {tr('Découvrir nos Laptops', 'تصفح اللابتوبات', 'Explore Laptops')} <ArrowRight size={18} />
                 </Link>
                 <button
                   type="button"
@@ -238,15 +278,15 @@ export default function HomePage() {
                   style={{ border: '1px solid var(--border-color)', cursor: 'pointer' }}
                 >
                   <Truck size={18} color="var(--color-primary)" />
-                  {isAr ? 'متابعة الطلبية / الصيانة' : 'Suivre ma commande / Réparation'}
+                  {tr('Suivre ma commande / Réparation', 'متابعة الطلبية / الصيانة', 'Track Order / Repair')}
                 </button>
               </div>
 
               {/* Trust Bar */}
               <div className="nh-trust-bar">
-                <div className="nh-trust-item"><ShieldCheck size={16} color="#00F0FF" /> {isAr ? 'منتجات 100% معتمدة' : 'Produits 100% Certifiés'}</div>
-                <div className="nh-trust-item"><Award size={16} color="#00F0FF" /> {isAr ? 'ضمان 12 إلى 36 شهراً' : 'Garantie 12 à 36 mois'}</div>
-                <div className="nh-trust-item"><Truck size={16} color="#00F0FF" /> {isAr ? 'توصيل سريع وآمن' : 'Livraison Rapide & Sécurisée'}</div>
+                <div className="nh-trust-item"><ShieldCheck size={16} color="#00F0FF" /> {tr('Produits 100% Certifiés', 'منتجات 100% معتمدة', '100% Certified Products')}</div>
+                <div className="nh-trust-item"><Award size={16} color="#00F0FF" /> {tr('Garantie 12 à 36 mois', 'ضمان 12 إلى 36 شهراً', '12–36 Months Warranty')}</div>
+                <div className="nh-trust-item"><Truck size={16} color="#00F0FF" /> {tr('Livraison Rapide & Sécurisée', 'توصيل سريع وآمن', 'Fast & Secure Delivery')}</div>
               </div>
             </div>
 
@@ -609,6 +649,7 @@ export default function HomePage() {
               />
               <button
                 type="submit"
+                disabled={newsletterSubmitting}
                 style={{
                   background: '#07090E',
                   color: '#FFFFFF',
@@ -616,13 +657,13 @@ export default function HomePage() {
                   padding: '12px 20px',
                   borderRadius: '12px',
                   border: 'none',
-                  cursor: 'pointer',
+                  cursor: newsletterSubmitting ? 'not-allowed' : 'pointer',
                   display: 'flex',
                   alignItems: 'center',
                   gap: '6px'
                 }}
               >
-                {isAr ? 'اشتراك' : 'S\'inscrire'} <Send size={14} />
+                {tr("S'inscrire", 'اشتراك', 'Subscribe')} <Send size={14} />
               </button>
             </form>
           </div>

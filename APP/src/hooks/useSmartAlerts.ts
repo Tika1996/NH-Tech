@@ -24,7 +24,8 @@ export function useSmartAlerts() {
     const [dismissedAlerts, setDismissedAlerts] = useState<string[]>(() => {
         if (!currentUser) return [];
         try {
-            const stored = localStorage.getItem(`qalbi_dismissed_alerts_${currentUser.id}`);
+            const key = `nhtech_dismissed_alerts_${currentUser.id}`;
+            const stored = localStorage.getItem(key) || localStorage.getItem(`qalbi_dismissed_alerts_${currentUser.id}`);
             return stored ? JSON.parse(stored) : [];
         } catch {
             return [];
@@ -37,7 +38,7 @@ export function useSmartAlerts() {
         if (!currentUser) return;
         setDismissedAlerts(prev => {
             const newList = [...prev, alertId];
-            localStorage.setItem(`qalbi_dismissed_alerts_${currentUser.id}`, JSON.stringify(newList));
+            localStorage.setItem(`nhtech_dismissed_alerts_${currentUser.id}`, JSON.stringify(newList));
             return newList;
         });
     };

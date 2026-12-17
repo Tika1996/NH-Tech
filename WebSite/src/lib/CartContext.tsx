@@ -153,28 +153,34 @@ export function CartProvider({ children }: { children: ReactNode }) {
     // Trigger Fly to Cart visual animation!
     triggerFlyToCartAnimation(newItem.image, event);
 
-    let stockLimitReached = false;
+    // Compute stock limits against current cart BEFORE calling setCart (avoids React 19 batching race)
+    const existingItem = cart.find((i) => i.id === newItem.id);
+    const currentQty = existingItem ? existingItem.quantity : 0;
+    const stockLimitReached = currentQty + qtyToAdd > availableStock;
 
     setCart((prev) => {
       const existingIndex = prev.findIndex((i) => i.id === newItem.id);
       if (existingIndex > -1) {
         const updated = [...prev];
-        const currentQty = updated[existingIndex].quantity;
-        const targetQty = currentQty + qtyToAdd;
+        const targetQty = updated[existingIndex].quantity + qtyToAdd;
 
         if (targetQty > availableStock) {
-          stockLimitReached = true;
-          updated[existingIndex].quantity = availableStock;
-          updated[existingIndex].maxStock = availableStock;
+          updated[existingIndex] = {
+            ...updated[existingIndex],
+            quantity: availableStock,
+            maxStock: availableStock,
+          };
         } else {
-          updated[existingIndex].quantity = targetQty;
-          if (newItem.maxStock !== undefined) updated[existingIndex].maxStock = newItem.maxStock;
+          updated[existingIndex] = {
+            ...updated[existingIndex],
+            quantity: targetQty,
+            ...(newItem.maxStock !== undefined ? { maxStock: newItem.maxStock } : {}),
+          };
         }
         return updated;
       }
 
       const finalQty = Math.min(qtyToAdd, availableStock);
-      if (qtyToAdd > availableStock) stockLimitReached = true;
       return [...prev, { ...newItem, quantity: finalQty, maxStock: availableStock }];
     });
 
@@ -190,19 +196,18 @@ export function CartProvider({ children }: { children: ReactNode }) {
   };
 
   const updateQuantity = (id: string, delta: number) => {
-    let limitReached = false;
-    let limitValue = 0;
+    const targetItem = cart.find((i) => i.id === id);
+    const max = targetItem?.maxStock !== undefined ? targetItem.maxStock : 999;
+    const limitReached = !!(targetItem && delta > 0 && targetItem.quantity + delta > max);
 
     setCart((prev) =>
       prev
         .map((i) => {
           if (i.id === id) {
             const newQty = i.quantity + delta;
-            const max = i.maxStock !== undefined ? i.maxStock : 999;
-            if (delta > 0 && newQty > max) {
-              limitReached = true;
-              limitValue = max;
-              return { ...i, quantity: max };
+            const itemMax = i.maxStock !== undefined ? i.maxStock : 999;
+            if (delta > 0 && newQty > itemMax) {
+              return { ...i, quantity: itemMax };
             }
             return newQty > 0 ? { ...i, quantity: newQty } : null;
           }
@@ -212,7 +217,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
     );
 
     if (limitReached) {
-      showToast(`⚠️ Stock maximum disponible atteint (${limitValue}) !`, 'info');
+      showToast(`⚠️ Stock maximum disponible atteint (${max}) !`, 'info');
     }
   };
 

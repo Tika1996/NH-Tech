@@ -185,7 +185,10 @@ export function FacturesPage() {
         try {
           const webOrder = await getById<any>('orders', originalTx.orderId);
           if (webOrder) {
-            await set<any>('orders', originalTx.orderId, { ...webOrder, status: 'returned', isRefunded: true });
+            const updatedWebOrder = { ...webOrder, status: 'returned', isRefunded: true };
+            await set<any>('orders', originalTx.orderId, updatedWebOrder);
+            const { syncPublicOrder } = await import('../../lib/publicSync');
+            syncPublicOrder(updatedWebOrder);
           }
         } catch (err) {
           console.warn('[FACTURES] Notice updating web order:', err);
@@ -195,6 +198,7 @@ export function FacturesPage() {
 
     // 4. Restore stock for each returned item
     if (originalTx) {
+      const { syncPublicLaptop, syncPublicPiece } = await import('../../lib/publicSync');
       for (const ret of returnedItems) {
         const originalItem = originalTx.items.find(i => i.productId === ret.productId);
         if (!originalItem) continue;
@@ -205,7 +209,10 @@ export function FacturesPage() {
           const product = allProducts.find((p: any) => p.id === ret.productId);
           if (product) {
             const restoredStock = (product.stock || 0) + ret.quantity;
-            await set<any>(collectionName, ret.productId, { ...product, stock: restoredStock });
+            const updatedProd = { ...product, stock: restoredStock };
+            await set<any>(collectionName, ret.productId, updatedProd);
+            if (collectionName === 'laptops') syncPublicLaptop(updatedProd);
+            else syncPublicPiece(updatedProd);
             console.log(`[FACTURES] Stock restored for ${ret.productId}: ${product.stock} → ${restoredStock}`);
           }
         } catch (err) {
@@ -579,7 +586,7 @@ export function FacturesPage() {
 
       {/* Edit Invoice Modal */}
       {showEditModal && editingInvoice && (
-        <div className="edit-modal-backdrop open" onClick={() => setShowEditModal(false)}>
+        <div className="edit-modal-backdrop open">
           <div className="edit-modal-content" onClick={(e) => e.stopPropagation()}>
             <div className="edit-modal-header">
               <h3>Modifier la Facture N° {editingInvoice.id}</h3>

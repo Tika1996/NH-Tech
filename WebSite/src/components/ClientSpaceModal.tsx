@@ -14,6 +14,8 @@ interface ClientSpaceModalProps {
 export function ClientSpaceModal({ isOpen, onClose, initialCode, initialPhone, initialTab }: ClientSpaceModalProps) {
   const { lang } = useLanguage();
   const isAr = lang === 'ar';
+  const isEn = lang === 'en';
+  const tr = (fr: string, ar: string, en: string) => (isAr ? ar : isEn ? en : fr);
 
   const [activeTab, setActiveTab] = useState<'delivery' | 'repair'>(initialTab || 'repair');
   const [inputCode, setInputCode] = useState(initialCode || '');
@@ -22,6 +24,19 @@ export function ClientSpaceModal({ isOpen, onClose, initialCode, initialPhone, i
   const [error, setError] = useState('');
   const [deliveryResult, setDeliveryResult] = useState<TrackingDeliveryResult | null>(null);
   const [repairResult, setRepairResult] = useState<TrackingRepairResult | null>(null);
+
+  // Sync initialTab and reset stale alerts/results on modal open
+  useEffect(() => {
+    if (!isOpen) return;
+    if (initialTab) {
+      setActiveTab(initialTab);
+    }
+    if (!initialCode) {
+      setError('');
+      setDeliveryResult(null);
+      setRepairResult(null);
+    }
+  }, [isOpen, initialTab, initialCode]);
 
   // Auto-search immediately if initialCode and initialPhone are provided (e.g. from QR code scan or URL link)
   useEffect(() => {
@@ -59,18 +74,36 @@ export function ClientSpaceModal({ isOpen, onClose, initialCode, initialPhone, i
             }
 
             setError(
-              isAr
-                ? 'لم يتم العثور على ملف صيانة يطابق هذا الرقم ورقم الهاتف'
-                : 'Aucun dossier SAV ne correspond à ce N° de dossier et ce N° de téléphone.'
+              tr(
+                'Aucun dossier SAV ne correspond à ce N° de dossier et ce N° de téléphone.',
+                'لم يتم العثور على ملف صيانة يطابق هذا الرقم ورقم الهاتف',
+                'No repair dossier matches this tracking number and phone number.'
+              )
             );
           } catch (err) {
             console.error('Auto track error:', err);
+            setError(
+              tr(
+                'Impossible de vérifier le suivi pour le moment. Réessayez.',
+                'تعذر التحقق من التتبع حالياً. حاول مرة أخرى.',
+                'Unable to check tracking right now. Please try again.'
+              )
+            );
           } finally {
             setLoading(false);
           }
         };
 
         doAutoTrack();
+      } else if (codeToUse) {
+        setActiveTab('repair');
+        setError(
+          tr(
+            'Entrez votre numéro de téléphone (ou les 4 derniers chiffres) pour afficher l\'état de votre réparation.',
+            'أدخل رقم هاتفك (أو آخر 4 أرقام) لعرض حالة جهازك.',
+            'Enter your phone number (or last 4 digits) to view your repair status.'
+          )
+        );
       }
     }
   }, [isOpen, initialCode, initialPhone]);
@@ -83,11 +116,13 @@ export function ClientSpaceModal({ isOpen, onClose, initialCode, initialPhone, i
     const cleanCode = inputCode.trim();
     const cleanPhone = inputPhone.trim();
 
-    if (!cleanCode || !cleanPhone) {
+    if (!cleanCode || !cleanPhone || cleanPhone.replace(/\D/g, '').length < 4) {
       setError(
-        isAr
-          ? 'يرجى إدخال رقم الطلبية/الصيانة وَ رقم الهاتف للتحقق من هويتك وحماية خصوصيتك 🔒'
-          : 'Sécurité : Veuillez saisir votre N° de suivi ET votre N° de téléphone pour vérifier votre identité 🔒'
+        tr(
+          'Sécurité : Veuillez saisir votre N° de suivi ET votre N° de téléphone pour vérifier votre identité 🔒',
+          'يرجى إدخال رقم الطلبية/الصيانة وَ رقم الهاتف للتحقق من هويتك وحماية خصوصيتك 🔒',
+          'Security: Please enter BOTH your tracking number and phone number to verify your identity 🔒'
+        )
       );
       return;
     }
@@ -103,9 +138,11 @@ export function ClientSpaceModal({ isOpen, onClose, initialCode, initialPhone, i
           setDeliveryResult(res);
         } else {
           setError(
-            isAr
-              ? 'لم يتم العثور على طلبية تطابق هذا الرقم'
-              : 'Aucune commande ne correspond à ce N° de suivi.'
+            tr(
+              'Aucune commande ne correspond à ce N° de suivi et ce numéro de téléphone.',
+              'لم يتم العثور على طلبية تطابق هذا الرقم ورقم الهاتف',
+              'No order matches this tracking number and phone number.'
+            )
           );
         }
       } else {
@@ -114,15 +151,17 @@ export function ClientSpaceModal({ isOpen, onClose, initialCode, initialPhone, i
           setRepairResult(res);
         } else {
           setError(
-            isAr
-              ? 'لم يتم العثور على ملف صيانة يطابق هذا الرقم'
-              : 'Aucun dossier SAV ne correspond à ce N° de dossier.'
+            tr(
+              'Aucun dossier SAV ne correspond à ce N° de dossier et ce numéro de téléphone.',
+              'لم يتم العثور على ملف صيانة يطابق هذا الرقم ورقم الهاتف',
+              'No repair dossier matches this dossier number and phone number.'
+            )
           );
         }
       }
     } catch (err) {
       console.error(err);
-      setError(isAr ? 'حدث خطأ أثناء البحث' : 'Erreur lors de la recherche du suivi');
+      setError(tr('Erreur lors de la recherche du suivi', 'حدث خطأ أثناء البحث', 'Error while checking tracking status'));
     } finally {
       setLoading(false);
     }
@@ -161,10 +200,14 @@ export function ClientSpaceModal({ isOpen, onClose, initialCode, initialPhone, i
             </div>
             <div>
               <h3 style={{ margin: 0, fontSize: '1.2rem', fontWeight: 900, color: 'var(--text-primary)', letterSpacing: '-0.02em' }}>
-                {isAr ? 'فضاء الزبون — متابعة الخدمات' : 'Espace Client — Suivi de Services'}
+                {tr('Espace Client — Suivi de Services', 'فضاء الزبون — متابعة الخدمات', 'Client Space — Service Tracking')}
               </h3>
               <p style={{ margin: '3px 0 0 0', fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
-                {isAr ? 'تتبع حالة طلبيتك أو حالة تصليح جهازك في الصيانة' : 'Suivez la livraison de votre commande ou le diagnostic de votre réparation.'}
+                {tr(
+                  'Suivez la livraison de votre commande ou le diagnostic de votre réparation.',
+                  'تتبع حالة طلبيتك أو حالة تصليح جهازك في الصيانة',
+                  'Track your order delivery or your device repair status.'
+                )}
               </p>
             </div>
           </div>
@@ -220,7 +263,7 @@ export function ClientSpaceModal({ isOpen, onClose, initialCode, initialPhone, i
             }}
           >
             <Truck size={18} />
-            <span>{isAr ? 'تتبع الطلبيات' : 'Suivi de Commande'}</span>
+            <span>{tr('Suivi de Commande', 'تتبع الطلبيات', 'Order Tracking')}</span>
           </button>
           <button
             type="button"
@@ -244,7 +287,7 @@ export function ClientSpaceModal({ isOpen, onClose, initialCode, initialPhone, i
             }}
           >
             <Wrench size={18} />
-            <span>{isAr ? 'تتبع الصيانة SAV' : 'Suivi Réparation SAV'}</span>
+            <span>{tr('Suivi Réparation SAV', 'تتبع الصيانة SAV', 'SAV Repair Tracking')}</span>
           </button>
         </div>
 
@@ -265,9 +308,11 @@ export function ClientSpaceModal({ isOpen, onClose, initialCode, initialPhone, i
           }}>
             <ShieldCheck size={18} color="#0055FF" style={{ flexShrink: 0 }} />
             <span>
-              {isAr
-                ? 'تتبع فوري ومباشر: يتم إظهار حالة ملف الصيانة أو الطلبية تلقائياً.'
-                : 'Suivi direct & instantané : L\'état de votre dossier ou commande s\'affiche automatiquement.'}
+              {tr(
+                'Suivi sécurisé : saisissez votre N° de suivi et votre téléphone pour afficher votre dossier.',
+                'تتبع آمن ومباشر: أدخل رقم التتبع ورقم الهاتف لعرض حالة ملفك.',
+                'Secure tracking: enter your tracking ID and phone number to view your status.'
+              )}
             </span>
           </div>
 
@@ -279,8 +324,8 @@ export function ClientSpaceModal({ isOpen, onClose, initialCode, initialPhone, i
                   type="text"
                   placeholder={
                     activeTab === 'delivery'
-                      ? (isAr ? '1. رقم الطلبية (WEB-CMD-xxx)' : '1. N° de commande (WEB-CMD-xxx)')
-                      : (isAr ? '1. رقم الملف (REP-240805-xxx)' : '1. N° de dossier (REP-240805-xxx)')
+                      ? tr('1. N° de commande (CMD-2026-xxxx)', '1. رقم الطلبية (CMD-2026-xxxx)', '1. Order ID (CMD-2026-xxxx)')
+                      : tr('1. N° de dossier (REP-2026-xxxx)', '1. رقم الملف (REP-2026-xxxx)', '1. Dossier ID (REP-2026-xxxx)')
                   }
                   value={inputCode}
                   onChange={e => setInputCode(e.target.value)}
@@ -313,7 +358,7 @@ export function ClientSpaceModal({ isOpen, onClose, initialCode, initialPhone, i
               <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
                 <input
                   type="tel"
-                  placeholder={isAr ? '2. رقم الهاتف (اختياري)...' : '2. N° de téléphone (Optionnel)...'}
+                  placeholder={tr('2. N° de téléphone (Requis)...', '2. رقم الهاتف (إجباري)...', '2. Phone number (Required)...')}
                   value={inputPhone}
                   onChange={e => setInputPhone(e.target.value)}
                   style={{
@@ -365,7 +410,7 @@ export function ClientSpaceModal({ isOpen, onClose, initialCode, initialPhone, i
               }}
             >
               {loading ? <Loader2 size={18} className="spin-icon" /> : <Lock size={18} />}
-              <span>{isAr ? 'التحقق وعرض التتبع' : 'Vérifier l\'identité & Afficher le Suivi'}</span>
+              <span>{tr('Vérifier l\'identité & Afficher le Suivi', 'التحقق وعرض التتبع', 'Verify Identity & Show Tracking')}</span>
             </button>
           </form>
 
@@ -555,7 +600,7 @@ export function ClientSpaceModal({ isOpen, onClose, initialCode, initialPhone, i
                   gap: '6px'
                 }}>
                   <Clock size={15} />
-                  <span>{repairResult.statusLabel}</span>
+                  <span>{isAr ? (repairResult.statusLabelAr || repairResult.statusLabel) : repairResult.statusLabel}</span>
                 </div>
               </div>
 

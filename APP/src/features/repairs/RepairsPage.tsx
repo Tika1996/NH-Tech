@@ -26,7 +26,7 @@ import {
   RotateCcw as ReturnIcon,
   Building2
 } from 'lucide-react';
-import { repairsCollection, type RepairDossier, type RepairStatus } from '../../lib/firebase';
+import { repairsCollection, getLastFirestoreError, type RepairDossier, type RepairStatus } from '../../lib/firebase';
 import { NewDepositModal } from './NewDepositModal';
 import { RepairDetailModal } from './RepairDetailModal';
 import { usePermissions } from '../../hooks/usePermissions';
@@ -66,7 +66,7 @@ export function RepairsPage() {
 
   const isAr = language === 'ar';
   const isEn = language === 'en';
-  const t = (fr: string, ar: string, en?: string) => isAr ? ar : (isEn && en ? en : fr);
+  const t = useCallback((fr: string, ar: string, en?: string) => (isAr ? ar : isEn && en ? en : fr), [isAr, isEn]);
   const { showToast } = useToast();
 
   // --- State ---
@@ -77,21 +77,69 @@ export function RepairsPage() {
   const [deviceFilter, setDeviceFilter] = useState<'all' | 'laptop' | 'desktop' | 'other'>('all');
   const [showNewDeposit, setShowNewDeposit] = useState(false);
   const [selectedRepair, setSelectedRepair] = useState<RepairDossier | null>(null);
+  const [syncWarning, setSyncWarning] = useState<string | null>(null);
+  const [syncSource, setSyncSource] = useState<'cloud' | 'cache' | 'local'>('cloud');
 
-  // --- Fetch ---
+  // --- Fetch (Manual Force Server Refresh) ---
   const fetchRepairs = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await repairsCollection.getAll();
+      const data = await repairsCollection.getAll({ forceServer: true });
       setRepairs(data);
+      const err = getLastFirestoreError('repairs');
+      if (err) {
+        setSyncSource('local');
+        const msg = err.code === 'permission-denied'
+          ? t(
+              'Accès cloud refusé (vérifiez votre connexion Firebase ou compte employé). Données locales affichées.',
+              'تم رفض الوصول إلى السحابة (تحقق من حساب الموظف). يتم عرض البيانات المحلية فقط.',
+              'Cloud access denied (verify Firebase login or active staff account). Showing local data.'
+            )
+          : t(
+              'Hors-ligne : affichage des données locales en cache.',
+              'غير متصل: يتم عرض البيانات المحلية المخزنة.',
+              'Offline: displaying local cached data.'
+            );
+        setSyncWarning(msg);
+        showToast(msg, 'warning');
+      } else {
+        setSyncWarning(null);
+        setSyncSource('cloud');
+      }
     } catch (err) {
       console.warn('Repairs load error:', err);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [showToast, t]);
 
-  useEffect(() => { fetchRepairs(); }, [fetchRepairs]);
+  // --- Real-Time Firestore Subscription ---
+  useEffect(() => {
+    const unsubscribe = repairsCollection.onSnapshot((data, meta) => {
+      setRepairs(data);
+      setSyncSource(meta.source);
+      if (meta.error) {
+        setSyncWarning(
+          meta.error === 'permission-denied'
+            ? t(
+                'Accès cloud refusé (reconnexion Firebase requise ou compte employé inactif). Données locales affichées.',
+                'تم رفض الوصول إلى السحابة (يرجى إعادة تسجيل الدخول أو تفعيل حساب الموظف). يتم عرض البيانات المحلية.',
+                'Cloud access denied (re-login or active staff profile required). Showing local data.'
+              )
+            : t(
+                'Synchronisation temps réel indisponible — mode local actif.',
+                'المزامنة المباشرة غير متاحة حالياً — الوضع المحلي مفعل.',
+                'Real-time cloud sync unavailable — showing local cache.'
+              )
+        );
+      } else {
+        setSyncWarning(null);
+      }
+      setLoading(false);
+    });
+
+    return () => unsubscribe();
+  }, [t]);
 
   // --- Statistics ---
   const stats = useMemo(() => {
@@ -113,15 +161,16 @@ export function RepairsPage() {
 
   // --- Filtered List ---
   const filteredRepairs = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
     return repairs.filter(r => {
-      const q = searchQuery.toLowerCase();
-      const matchSearch =
-        r.id.toLowerCase().includes(q) ||
-        r.customerName.toLowerCase().includes(q) ||
-        r.customerPhone.includes(q) ||
-        r.deviceBrand.toLowerCase().includes(q) ||
-        r.deviceModel.toLowerCase().includes(q) ||
-        r.depositDate.includes(q);
+      const matchSearch = !q ||
+        (r.id || '').toLowerCase().includes(q) ||
+        (r.trackingCode || '').toLowerCase().includes(q) ||
+        (r.customerName || '').toLowerCase().includes(q) ||
+        (r.customerPhone || '').includes(q) ||
+        (r.deviceBrand || '').toLowerCase().includes(q) ||
+        (r.deviceModel || '').toLowerCase().includes(q) ||
+        (r.depositDate || '').includes(q);
 
       const matchStatus =
         statusFilter === 'all' ? true :
@@ -177,6 +226,38 @@ export function RepairsPage() {
           )}
         </div>
       </div>
+
+      {syncWarning && (
+        <div
+          role="alert"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 12,
+            padding: '10px 16px',
+            borderRadius: 12,
+            background: 'rgba(245, 158, 11, 0.12)',
+            border: '1px solid rgba(245, 158, 11, 0.35)',
+            color: '#d97706',
+            fontSize: '0.84rem',
+            fontWeight: 600,
+          }}
+        >
+          <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <AlertTriangle size={16} />
+            {syncWarning} ({syncSource})
+          </span>
+          <button
+            type="button"
+            className="btn btn-sm btn-secondary"
+            onClick={fetchRepairs}
+            disabled={loading}
+          >
+            {t('Réessayer', 'إعادة المحاولة', 'Retry')}
+          </button>
+        </div>
+      )}
 
       {/* KPI Cards (Same styling as FacturesPage) */}
       <div className="kpi-grid">

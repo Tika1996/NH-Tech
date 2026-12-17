@@ -4,14 +4,16 @@ import { useLanguage } from '../lib/i18n';
 import { getPublishedLaptops, submitWebOrder, type WebsiteLaptop } from '../lib/firebase';
 import { formatImageUrl } from '../lib/imageUtils';
 import { useCart } from '../lib/CartContext';
+import { useToast } from '../lib/ToastContext';
 import {
   Laptop, Search, Loader2, Cpu, HardDrive, Monitor,
   Shield, ShoppingCart, X, CheckCircle, Phone, User, MapPin, MessageSquare
 } from 'lucide-react';
 
 export default function VenteLaptopsPage() {
-  const { t, lang } = useLanguage();
+  const { lang } = useLanguage();
   const { addToCart } = useCart();
+  const { showToast } = useToast();
   const isAr = lang === 'ar';
   const [laptops, setLaptops] = useState<WebsiteLaptop[]>([]);
   const [loading, setLoading] = useState(true);
@@ -83,8 +85,9 @@ export default function VenteLaptopsPage() {
         notes: orderForm.notes || undefined,
       });
       setOrderSuccess(orderId);
-    } catch (err) {
+    } catch (err: any) {
       console.error('Order error:', err);
+      showToast(err?.message || (isAr ? 'حدث خطأ أثناء إرسال الطلب' : 'Erreur lors de la validation de la commande.'), 'error');
     } finally {
       setOrderSubmitting(false);
     }
@@ -241,6 +244,7 @@ export default function VenteLaptopsPage() {
                               name,
                               price: laptop.price,
                               image: laptop.image,
+                              maxStock: laptop.stock,
                               specs: [laptop.specs?.cpu, laptop.specs?.ram].filter(Boolean).join(' | '),
                               type: 'laptop'
                             }, e)}

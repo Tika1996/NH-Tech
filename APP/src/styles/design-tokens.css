@@ -22,7 +22,9 @@
   --color-primary-950: #000A1A;
 
   /* Aliases de Marque */
+  --color-primary: #0057FF;
   --color-brand: #0057FF;
+  --color-brand-hover: #0046CC;
   --color-brand-light: #1A73FF;
   --color-brand-dark: #003599;
 
@@ -43,9 +45,20 @@
   /* ══════════════════════════════════════════════════════════════════════════
    * COULEURS SÉMANTIQUES (WCAG AA Compliant)
    * ══════════════════════════════════════════════════════════════════════════ */
+  --color-success-100: #DCFCE7;
+  --color-success-300: #86EFAC;
   --color-success-500: #22C55E;
+  --color-success-700: #15803D;
+  --color-warning-100: #FEF3C7;
+  --color-warning-300: #FCD34D;
   --color-warning-500: #F59E0B;
+  --color-warning-700: #B45309;
+  --color-error-100: #FEE2E2;
+  --color-error-300: #FCA5A5;
+  --color-error-400: #F87171;
   --color-error-500: #EF4444;
+  --color-error-600: #DC2626;
+  --color-error-700: #B91C1C;
   --color-info-500: #0057FF;
 
   /* ══════════════════════════════════════════════════════════════════════════
@@ -123,6 +136,7 @@
   --leading-tight: 1.2;
   --leading-normal: 1.5;
   --leading-relaxed: 1.6;
+  --tracking-wide: 0.05em;
 
   --font-normal: 400;
   --font-medium: 500;
@@ -137,8 +151,10 @@
   --space-2: 8px;
   --space-3: 12px;
   --space-4: 16px;
+  --space-5: 20px;
   --space-6: 24px;
   --space-8: 32px;
+  --space-10: 40px;
   --space-12: 48px;
 
   --radius-sm: 4px;
@@ -150,6 +166,7 @@
   --duration-fast: 150ms;
   --duration-normal: 300ms;
   --ease-cyber: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
 
   /* ══════════════════════════════════════════════════════════════════════════
    * LAYERS & Z-INDEX ARCHITECTURE

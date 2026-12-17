@@ -352,17 +352,9 @@ export function RHPage() {
                 .table th { background: var(--bg-tertiary); font-weight: var(--font-semibold); color: var(--text-secondary); font-size: var(--text-xs); text-transform: uppercase; letter-spacing: 0.05em; }
                 
                 .input { width: 100%; padding: var(--space-2) var(--space-3); border: 1px solid var(--border-primary); border-radius: var(--radius-md); background: var(--bg-primary); color: var(--text-primary); font-size: var(--text-sm); }
-                .btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); padding: var(--space-2) var(--space-4); border-radius: var(--radius-md); font-weight: var(--font-medium); cursor: pointer; transition: all 0.2s; border: none; font-size: var(--text-sm); }
-                .btn-primary { background: var(--color-brand); color: white; }
-                .btn-primary:hover { background: var(--color-brand-hover); }
-                .btn-secondary { background: var(--bg-tertiary); color: var(--text-primary); }
-                .btn-secondary:hover { background: var(--bg-secondary); }
-                .btn-accent { background: var(--color-accent, #6366f1); color: white; }
-                .btn-success { background: #10b981; color: white; }
+                .btn-accent { background: var(--color-accent, #6366f1); color: white; border-color: transparent; }
+                .btn-success { background: #10b981; color: white; border-color: transparent; }
                 .btn-success:hover { background: #059669; }
-                .btn-danger { background: #ef4444; color: white; }
-                .btn-danger:hover { background: #dc2626; }
-                .btn-sm { padding: var(--space-1) var(--space-3); font-size: var(--text-xs); }
                 
                 .badge { padding: 2px 8px; border-radius: 99px; font-size: 11px; font-weight: 600; }
                 .badge-error { background: #fee2e2; color: #991b1b; }
@@ -586,7 +578,7 @@ function StaffTab({ language, currentUser }: { language: string, currentUser: an
 
                                 // Update offline credentials
                                 removeOfflineCredentials(oldEmail);
-                                saveOfflineCredentials({
+                                await saveOfflineCredentials({
                                     uid: editingStaff.id,
                                     email: newEmail,
                                     displayName: formData.name,
@@ -1077,7 +1069,7 @@ function StaffTab({ language, currentUser }: { language: string, currentUser: an
 
             {/* Add / Edit Member Modal */}
             {isModalOpen && (
-                <div className="modal-backdrop open" onClick={() => setIsModalOpen(false)}>
+                <div className="modal-backdrop open">
                     <div className="modal" onClick={e => e.stopPropagation()} style={{ borderRadius: '20px', padding: '8px' }}>
                         <div className="modal-header">
                             <h3 style={{ fontSize: '1.2rem', fontWeight: 800 }}>{editingStaff ? t.staff.edit : t.staff.add}</h3>
@@ -1745,7 +1737,7 @@ function AttendanceTab({ language, currentUser }: { language: 'fr' | 'ar', curre
 
             {/* Edit Modal */}
             {editModalOpen && editingRecord && (
-                <div className="modal-backdrop open" onClick={() => setEditModalOpen(false)}>
+                <div className="modal-backdrop open">
                     <div className="modal" onClick={e => e.stopPropagation()}>
                         <div className="modal-header">
                             <h3>{t.attendance.editRecord} — {editingRecord.staffName}</h3>
@@ -1998,7 +1990,7 @@ function LeavesTab({ language, currentUser }: { language: 'fr' | 'ar', currentUs
 
             {/* Create Leave Modal */}
             {isModalOpen && (
-                <div className="modal-backdrop open" onClick={() => setIsModalOpen(false)}>
+                <div className="modal-backdrop open">
                     <div className="modal" onClick={e => e.stopPropagation()}>
                         <div className="modal-header">
                             <h3>{t.leaves.request}</h3>

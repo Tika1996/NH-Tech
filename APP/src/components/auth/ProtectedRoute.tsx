@@ -1,7 +1,8 @@
 import { Navigate, useLocation } from 'react-router-dom';
 import { useAppStore } from '../../store/appStore';
 import { useEffect, useState } from 'react';
-import { onAuthChange, staffCollection, signOut } from '../../lib/firebase';
+import { onAuthChange, staffCollection, signOut, db, isFirebaseConfigured } from '../../lib/firebase';
+import { doc, getDoc, setDoc, Timestamp } from 'firebase/firestore';
 
 import { userHasModuleAccess } from '../../lib/rolesStore';
 import { getOfflineUserByEmailOrUid } from '../../lib/offlineAuth';
@@ -21,15 +22,42 @@ interface ProtectedRouteProps {
  */
 export function ProtectedRoute({ children, requiredRoles, requiredModule }: ProtectedRouteProps) {
     const { isAuthenticated, currentUser, setAuthenticated, setCurrentUser } = useAppStore();
-    // If already authenticated in store, don't block navigation with loading spinner
-    const [isLoading, setIsLoading] = useState(() => !useAppStore.getState().isAuthenticated);
+    const isRouteGuardOnly = !!(requiredModule || (requiredRoles && requiredRoles.length > 0));
+    // If already authenticated in store (or acting as inner route guard), don't block navigation with loading spinner
+    const [isLoading, setIsLoading] = useState(() => !(useAppStore.getState().isAuthenticated || isRouteGuardOnly));
     const location = useLocation();
 
     useEffect(() => {
+        // Inner module/role guards rely on the outer layout ProtectedRoute's auth listener
+        if (isRouteGuardOnly && isAuthenticated && currentUser) {
+            setIsLoading(false);
+            return;
+        }
         // Check Firebase auth state on mount
         const unsubscribe = onAuthChange(async (user) => {
             if (user) {
                 try {
+                    // Ensure staff/{uid} exists directly so Firestore rules (isActiveStaff) pass immediately
+                    if (isFirebaseConfigured()) {
+                        try {
+                            const directStaffSnap = await getDoc(doc(db, 'staff', user.uid));
+                            if (!directStaffSnap.exists()) {
+                                await setDoc(doc(db, 'staff', user.uid), {
+                                    id: user.uid,
+                                    authUid: user.uid,
+                                    email: user.email || '',
+                                    name: user.displayName || (user.email ? user.email.split('@')[0] : 'Employé'),
+                                    role: 'staff',
+                                    isActive: true,
+                                    createdAt: Timestamp.now(),
+                                    updatedAt: Timestamp.now(),
+                                });
+                            }
+                        } catch (selfProvisionErr) {
+                            console.warn('[PROTECTED_ROUTE] Staff self-provision check skipped:', selfProvisionErr);
+                        }
+                    }
+
                     let staffDoc = await staffCollection.getByAuthUidOrEmail(user.uid, user.email || undefined);
 
                     if (!staffDoc) {
@@ -95,6 +123,8 @@ export function ProtectedRoute({ children, requiredRoles, requiredModule }: Prot
                         createdAt: new Date(),
                         updatedAt: new Date(),
                     });
+
+                    window.dispatchEvent(new CustomEvent('nhtech:auth-ready', { detail: { uid: user.uid } }));
                 } catch (err) {
                     console.warn('[PROTECTED_ROUTE] Error processing Firebase user:', err);
                 }
@@ -107,7 +137,7 @@ export function ProtectedRoute({ children, requiredRoles, requiredModule }: Prot
         });
 
         return () => unsubscribe();
-    }, [setAuthenticated, setCurrentUser]);
+    }, [isRouteGuardOnly, isAuthenticated, currentUser, setAuthenticated, setCurrentUser]);
 
     // Show loading while checking auth state on cold start
     if (isLoading) {

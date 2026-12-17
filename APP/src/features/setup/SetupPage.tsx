@@ -187,7 +187,7 @@ export function SetupPage() {
       });
 
       // 2. Save credential for Login
-      saveOfflineCredentials({
+      await saveOfflineCredentials({
         uid: newStaffId,
         email: adminData.email.trim().toLowerCase(),
         displayName: adminData.name.trim(),

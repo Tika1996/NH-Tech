@@ -122,7 +122,7 @@ export function PaymentModal({ isOpen, onClose, total, onComplete }: PaymentModa
     };
 
     return (
-        <div className="modal-backdrop open" onClick={handleClose}>
+        <div className="modal-backdrop open">
             <div className="payment-modal" onClick={(e) => e.stopPropagation()}>
                 <div className="modal-header">
                     <h3>{t.title}</h3>

@@ -93,8 +93,8 @@ function showBrowserNotification(title: string, body: string) {
   try {
     const notif = new Notification(title, {
       body,
-      icon: '/brand/NH TECH-09.png',
-      badge: '/brand/NH TECH-09.png',
+      icon: './brand/NH TECH-09.png',
+      badge: './brand/NH TECH-09.png',
       tag: 'nhtech-order',
       requireInteraction: true,
     });
