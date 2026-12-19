@@ -91,14 +91,14 @@ interface CatalogCacheEntry<T> {
   timestamp: number;
 }
 
-const CATALOG_CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes
+const CATALOG_CACHE_TTL_MS = 30 * 60 * 1000; // 30 minutes
 
 let _cachedLaptops: CatalogCacheEntry<WebsiteLaptop[]> | null = null;
 let _cachedPieces: CatalogCacheEntry<WebsitePiece[]> | null = null;
 
 function loadFromSessionCache<T>(key: string): T | null {
   try {
-    const raw = sessionStorage.getItem(key);
+    const raw = localStorage.getItem(key) || sessionStorage.getItem(key);
     if (!raw) return null;
     const parsed: CatalogCacheEntry<T> = JSON.parse(raw);
     if (Date.now() - parsed.timestamp < CATALOG_CACHE_TTL_MS && Array.isArray(parsed.data) && parsed.data.length > 0) {
@@ -110,8 +110,9 @@ function loadFromSessionCache<T>(key: string): T | null {
 
 function saveToSessionCache<T>(key: string, data: T) {
   try {
-    const entry: CatalogCacheEntry<T> = { data, timestamp: Date.now() };
-    sessionStorage.setItem(key, JSON.stringify(entry));
+    const serialized = JSON.stringify({ data, timestamp: Date.now() } as CatalogCacheEntry<T>);
+    localStorage.setItem(key, serialized);
+    sessionStorage.setItem(key, serialized);
   } catch { /* ignore */ }
 }
 
