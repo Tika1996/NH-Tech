@@ -2075,8 +2075,32 @@ html.nh-reveal-js .nh-reveal-card.is-visible {
   transform: translate3d(0, 0, 0) scale(1);
 }
 
+/* ---- Homepage Workshop Map Section ---- */
+.nh-map-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+  gap: 24px;
+  align-items: stretch;
+}
+
+.nh-map-frame {
+  border-radius: var(--radius-xl);
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-card);
+  box-shadow: var(--shadow-card);
+  min-height: 360px;
+}
+
 /* ---- Responsive Breakpoints ---- */
 @media (max-width: 1024px) {
+  .nh-map-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .nh-map-frame {
+    min-height: 300px;
+  }
   .hero-grid,
   .detail-grid,
   .nh-track-strip {

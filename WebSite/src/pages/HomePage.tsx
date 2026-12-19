@@ -11,7 +11,8 @@ import { CONTACT_INFO, isWorkshopOpenNow } from '../lib/contact';
 import { useScrollReveal, handleSpotlightMove, useCountUp, prefersReducedMotion } from '../lib/useScrollEffects';
 import {
   Laptop, Cpu, Wrench, ShieldCheck, ShoppingCart, ArrowRight,
-  Truck, Search, Award, Mail, Send, Plus, Minus, MessageCircle, MapPin
+  Truck, Search, Award, Mail, Send, Plus, Minus, MessageCircle, MapPin,
+  Clock, Navigation, Phone
 } from 'lucide-react';
 
 const PRODUCT_PLACEHOLDER = './assets/placeholder-product.svg';
@@ -660,8 +661,140 @@ export default function HomePage() {
         </div>
       </section>
 
+      {/* ===== WORKSHOP & STORE MAP ===== */}
+      <section className="section" id="nh-map">
+        <div className="container">
+          <div className="section-head nh-reveal" data-reveal>
+            <div>
+              <div className="hero-pillars-rail" style={{ marginBottom: '10px' }}>
+                {tr('BAB EZZOUAR // ALGER', 'باب الزوار // الجزائر', 'BAB EZZOUAR // ALGIERS')}
+              </div>
+              <h2>{tr("Visiter la boutique & l'atelier", 'زيارة المحل والورشة', 'Visit Our Store & Workshop')}</h2>
+              <p>
+                {tr(
+                  'Retrouvez notre équipe pour l’achat, le conseil matériel ou le dépôt de votre appareil en SAV.',
+                  'تفضل بزيارة فريقنا للشراء، الاستشارة التقنية أو إيداع جهازك للصيانة.',
+                  'Meet our team for hardware purchases, technical advice, or workshop repair drop-off.'
+                )}
+              </p>
+            </div>
+          </div>
+
+          <div className="nh-map-grid">
+            <div
+              className="card nh-spotlight nh-reveal"
+              data-reveal
+              onPointerMove={handleSpotlightMove}
+              style={{ display: 'flex', flexDirection: 'column', gap: '18px', justifyContent: 'space-between', borderColor: 'var(--border-strong)' }}
+            >
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                <div className="hero-status-pill" style={{ background: 'var(--bg-tertiary)', border: '1px solid var(--border-color)', color: 'var(--text-primary)' }}>
+                  <span className="status-dot" style={{ background: openNow ? '#22C55E' : '#EF4444' }} />
+                  <span>
+                    {openNow
+                      ? tr('Atelier ouvert actuellement · 9h–19h', 'الورشة مفتوحة الآن · 9:00–19:00', 'Workshop open now · 9AM–7PM')
+                      : tr('Atelier fermé · Sam–Jeu 9h–19h', 'الورشة مغلقة · السبت–الخميس 9:00–19:00', 'Workshop closed · Sat–Thu 9AM–7PM')}
+                  </span>
+                </div>
+
+                <div style={{ display: 'flex', alignItems: 'flex-start', gap: '12px' }}>
+                  <div className="hero-dock-icon"><MapPin size={18} /></div>
+                  <div>
+                    <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-tertiary)', marginBottom: '2px' }}>
+                      {tr('Adresse', 'العنوان', 'Address')}
+                    </div>
+                    <div style={{ fontWeight: 700, fontSize: '0.96rem' }}>
+                      {CONTACT_INFO.address[lang] || CONTACT_INFO.address.fr}
+                    </div>
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', alignItems: 'flex-start', gap: '12px' }}>
+                  <div className="hero-dock-icon"><Clock size={18} /></div>
+                  <div>
+                    <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-tertiary)', marginBottom: '2px' }}>
+                      {tr('Horaires d’ouverture', 'أوقات العمل', 'Opening Hours')}
+                    </div>
+                    <div style={{ fontWeight: 600, fontSize: '0.9rem', color: 'var(--text-secondary)' }}>
+                      {CONTACT_INFO.hours[lang] || CONTACT_INFO.hours.fr}
+                    </div>
+                  </div>
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '10px', paddingTop: '6px', borderTop: '1px solid var(--border-color)' }}>
+                  <a
+                    href={`tel:${CONTACT_INFO.commercial.rawPhone}`}
+                    style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '10px 12px', borderRadius: '10px', background: 'var(--bg-tertiary)', border: '1px solid var(--border-color)', textDecoration: 'none' }}
+                  >
+                    <Phone size={15} color="var(--accent-text)" style={{ flexShrink: 0 }} />
+                    <div>
+                      <div style={{ fontSize: '0.72rem', color: 'var(--text-tertiary)', fontWeight: 600 }}>
+                        {tr('Commercial', 'المبيعات', 'Sales')}
+                      </div>
+                      <div className="font-title" style={{ fontSize: '0.84rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+                        <bdi dir="ltr" style={{ direction: 'ltr', unicodeBidi: 'isolate' }}>{CONTACT_INFO.commercial.phone}</bdi>
+                      </div>
+                    </div>
+                  </a>
+
+                  <a
+                    href={`tel:${CONTACT_INFO.technique.rawPhone}`}
+                    style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '10px 12px', borderRadius: '10px', background: 'var(--bg-tertiary)', border: '1px solid var(--border-color)', textDecoration: 'none' }}
+                  >
+                    <Wrench size={15} color="#22C55E" style={{ flexShrink: 0 }} />
+                    <div>
+                      <div style={{ fontSize: '0.72rem', color: 'var(--text-tertiary)', fontWeight: 600 }}>
+                        {tr('SAV & Réparation', 'الصيانة SAV', 'Repair & SAV')}
+                      </div>
+                      <div className="font-title" style={{ fontSize: '0.84rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+                        <bdi dir="ltr" style={{ direction: 'ltr', unicodeBidi: 'isolate' }}>{CONTACT_INFO.technique.phone}</bdi>
+                      </div>
+                    </div>
+                  </a>
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+                <a
+                  href={CONTACT_INFO.mapUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="btn btn-primary"
+                  style={{ flex: 1, minWidth: '180px' }}
+                >
+                  <Navigation size={15} />
+                  <span>{tr('Ouvrir dans Google Maps', 'افتح في Google Maps', 'Open in Google Maps')}</span>
+                </a>
+                <a
+                  href={CONTACT_INFO.commercial.whatsapp}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="btn"
+                  style={{ background: 'rgba(37,211,102,0.14)', border: '1px solid rgba(37,211,102,0.35)', color: '#22C55E' }}
+                >
+                  <MessageCircle size={15} />
+                  <span>WhatsApp</span>
+                </a>
+              </div>
+            </div>
+
+            <div className="nh-map-frame nh-reveal" data-reveal>
+              <iframe
+                title="NH TECH Location Map"
+                src={CONTACT_INFO.mapEmbedUrl}
+                width="100%"
+                height="100%"
+                style={{ border: 0, minHeight: '360px', display: 'block' }}
+                loading="lazy"
+                referrerPolicy="no-referrer-when-downgrade"
+              />
+            </div>
+          </div>
+        </div>
+      </section>
+
       {/* ===== FAQ + NEWSLETTER ===== */}
-      <section className="section">
+      <section className="section section-alt">
         <div className="container" style={{ display: 'flex', flexDirection: 'column', gap: '56px' }}>
           <div className="grid-2 nh-reveal" data-reveal style={{ alignItems: 'start', gap: '36px' }}>
             <div>
