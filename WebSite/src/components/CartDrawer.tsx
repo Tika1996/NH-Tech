@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import {
   X, Trash2, ShoppingBag, Plus, Minus, ArrowRight, CheckCircle2,
   Loader2, Phone, User, MapPin, FileText, Truck, ShieldCheck, Sparkles, ShoppingCart, ChevronLeft, ChevronRight
@@ -27,6 +27,15 @@ export default function CartDrawer() {
   const [notes, setNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [successOrderId, setSuccessOrderId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isCartOpen || checkoutStep) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') closeCart();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isCartOpen, checkoutStep, closeCart]);
 
   if (!isCartOpen) return null;
 

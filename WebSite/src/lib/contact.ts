@@ -1,6 +1,6 @@
 export const CONTACT_INFO = {
   commercial: {
-    phone: '0770 54 72 25',
+    phone: '07 70 54 72 25',
     rawPhone: '0770547225',
     intlPhone: '+213 770 54 72 25',
     whatsapp: 'https://wa.me/213770547225',
@@ -16,7 +16,7 @@ export const CONTACT_INFO = {
     }
   },
   technique: {
-    phone: '0770 54 72 57',
+    phone: '07 70 54 72 57',
     rawPhone: '0770547257',
     intlPhone: '+213 770 54 72 57',
     whatsapp: 'https://wa.me/213770547257',
@@ -32,7 +32,7 @@ export const CONTACT_INFO = {
     }
   },
   manager: {
-    phone: '0770 54 72 30',
+    phone: '07 70 54 72 30',
     rawPhone: '0770547230',
     intlPhone: '+213 770 54 72 30',
     whatsapp: 'https://wa.me/213770547230',
@@ -48,11 +48,11 @@ export const CONTACT_INFO = {
     }
   },
   address: {
-    fr: 'Bab Ezzouar, Alger, Algérie',
-    ar: 'باب الزوار، الجزائر العاصمة',
-    en: 'Bab Ezzouar, Algiers, Algeria'
+    fr: 'Cité Bousehaki, Bab Ezzouar, Alger',
+    ar: 'حي بوسحاقي، باب الزوار، الجزائر العاصمة',
+    en: 'Cité Bousehaki, Bab Ezzouar, Algiers, Algeria'
   },
-  mapUrl: 'https://maps.app.goo.gl/vEgJ3DiHAskoa2tW7',
+  mapUrl: 'https://maps.app.goo.gl/5Upq1s8WoDmGqS9p9',
   mapEmbedUrl: 'https://maps.google.com/maps?q=36.7232739,3.1843907&t=&z=16&ie=UTF8&iwloc=&output=embed',
   email: 'contact@nhtech.dz',
   socials: {

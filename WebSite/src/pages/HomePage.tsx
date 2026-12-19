@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef, useMemo } from 'react';
+import { useEffect, useState, useMemo } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useLanguage } from '../lib/i18n';
 import { useToast } from '../lib/ToastContext';
@@ -6,42 +6,15 @@ import { getPublishedLaptops, getPublishedPieces, subscribeNewsletter, type Webs
 import { formatImageUrl } from '../lib/imageUtils';
 import { useCart } from '../lib/CartContext';
 import { ClientSpaceModal } from '../components/ClientSpaceModal';
+import { CONTACT_INFO, isWorkshopOpenNow } from '../lib/contact';
 import {
-  Laptop, Cpu, Wrench, ShieldCheck, ShoppingCart, ShoppingBag, ArrowRight,
-  Star, Truck, Lock, Sparkles, HelpCircle, Mail, Send, Award, MessageCircle
+  Laptop, Cpu, Wrench, ShieldCheck, ShoppingCart, ArrowRight,
+  Truck, Search, Award, Mail, Send, Plus, Minus, MessageCircle, MapPin
 } from 'lucide-react';
-import { CONTACT_INFO } from '../lib/contact';
 
 const PRODUCT_PLACEHOLDER = './assets/placeholder-product.svg';
 
-function Counter({ end, prefix = '+', suffix = '' }: { end: number; prefix?: string; suffix?: string }) {
-  const [count, setCount] = useState(0);
-  const ref = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const observer = new IntersectionObserver(([entry]) => {
-      if (entry.isIntersecting) {
-        let start = 0;
-        const step = Math.max(1, Math.floor(end / 40));
-        const timer = setInterval(() => {
-          start += step;
-          if (start >= end) {
-            setCount(end);
-            clearInterval(timer);
-          } else {
-            setCount(start);
-          }
-        }, 30);
-        observer.disconnect();
-      }
-    }, { threshold: 0.3 });
-
-    if (ref.current) observer.observe(ref.current);
-    return () => observer.disconnect();
-  }, [end]);
-
-  return <div className="stat-number" ref={ref} style={{ fontSize: '1.8rem', fontWeight: 800 }}>{prefix}{count.toLocaleString()}{suffix}</div>;
-}
+type CatalogTab = 'all' | 'laptop' | 'piece';
 
 export default function HomePage() {
   const { lang } = useLanguage();
@@ -51,13 +24,19 @@ export default function HomePage() {
   const tr = (fr: string, ar: string, en: string) => (isAr ? ar : isEn ? en : fr);
   const { showToast } = useToast();
   const { addToCart } = useCart();
+  const openNow = isWorkshopOpenNow();
 
   const [laptops, setLaptops] = useState<WebsiteLaptop[]>([]);
   const [pieces, setPieces] = useState<WebsitePiece[]>([]);
+  const [loadingCatalog, setLoadingCatalog] = useState(true);
+  const [catalogTab, setCatalogTab] = useState<CatalogTab>('all');
   const [openFaq, setOpenFaq] = useState<number | null>(0);
   const [newsletterEmail, setNewsletterEmail] = useState('');
   const [newsletterSubmitting, setNewsletterSubmitting] = useState(false);
 
+  // Quick inline tracking bar state
+  const [quickCode, setQuickCode] = useState('');
+  const [quickPhone, setQuickPhone] = useState('');
   const [trackingOpen, setTrackingOpen] = useState(false);
   const [prefilledTrackingCode, setPrefilledTrackingCode] = useState('');
   const [prefilledTrackingPhone, setPrefilledTrackingPhone] = useState('');
@@ -77,174 +56,153 @@ export default function HomePage() {
 
       if (code) {
         setPrefilledTrackingCode(code);
-        if (phone) {
-          setPrefilledTrackingPhone(phone);
-        }
+        if (phone) setPrefilledTrackingPhone(phone);
         setTrackingOpen(true);
       }
     };
 
     detectTrackingFromUrl();
     window.addEventListener('hashchange', detectTrackingFromUrl);
-    return () => {
-      window.removeEventListener('hashchange', detectTrackingFromUrl);
-    };
+    return () => window.removeEventListener('hashchange', detectTrackingFromUrl);
   }, [location.search, location.hash]);
 
   useEffect(() => {
+    let active = true;
     Promise.all([getPublishedLaptops(), getPublishedPieces()])
       .then(([laptopsData, piecesData]) => {
+        if (!active) return;
         setLaptops(laptopsData);
         setPieces(piecesData);
       })
-      .catch((err) => console.warn('HomePage load warning:', err));
+      .catch((err) => console.warn('HomePage load warning:', err))
+      .finally(() => {
+        if (active) setLoadingCatalog(false);
+      });
+    return () => { active = false; };
   }, []);
 
-  const services = [
+  const catalogItems = useMemo(() => {
+    const laptopCards = laptops.map((l) => ({
+      id: l.id,
+      name: (lang === 'ar' ? l.name?.ar : l.name?.fr) || l.name?.fr || l.name?.ar || 'Laptop',
+      brand: l.brand || '',
+      chips: [l.specs?.cpu, l.specs?.ram, l.specs?.gpu].filter(Boolean).slice(0, 3) as string[],
+      price: l.price || 0,
+      badge: l.condition === 'Neuf' ? (lang === 'ar' ? 'جديد' : lang === 'en' ? 'New' : 'Neuf') : l.condition || null,
+      image: formatImageUrl(l.image) || PRODUCT_PLACEHOLDER,
+      type: 'laptop' as const,
+      stock: l.stock ?? 0,
+    }));
+
+    const pieceCards = pieces.map((p) => ({
+      id: p.id,
+      name: p.name || (lang === 'ar' ? 'قطعة' : lang === 'en' ? 'Part' : 'Pièce'),
+      brand: p.brand || p.categoryLabel || '',
+      chips: [p.categoryLabel, p.ref ? `Réf ${p.ref}` : ''].filter(Boolean).slice(0, 2) as string[],
+      price: p.price || 0,
+      badge: null,
+      image: formatImageUrl(p.image) || PRODUCT_PLACEHOLDER,
+      type: 'piece' as const,
+      stock: p.stock ?? 0,
+    }));
+
+    if (catalogTab === 'laptop') return laptopCards.slice(0, 8);
+    if (catalogTab === 'piece') return pieceCards.slice(0, 8);
+    return [...laptopCards, ...pieceCards].slice(0, 8);
+  }, [laptops, pieces, catalogTab, lang]);
+
+  const handleQuickTrackSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    setPrefilledTrackingCode(quickCode.trim());
+    setPrefilledTrackingPhone(quickPhone.trim());
+    setTrackingOpen(true);
+  };
+
+  const pillars = [
     {
+      num: '01',
+      title: tr('BUILD', 'تجميع', 'BUILD'),
+      subtitle: tr('Laptops & PC Sur-Mesure', 'لابتوبات وحواسيب حسب الطلب', 'Laptops & Custom PCs'),
+      desc: tr(
+        'Sélection rigoureuse de laptops professionnels, gaming et workstations assemblés et testés en atelier.',
+        'مجموعة مختارة من اللابتوبات الاحترافية وحواسيب الألعاب المجمعة والمختبرة في الورشة.',
+        'Curated selection of business, gaming, and workstation machines assembled and stress-tested in our workshop.'
+      ),
+      cta: tr('Voir les Laptops', 'تصفح اللابتوبات', 'Explore Laptops'),
+      to: '/vente-laptops',
       icon: Laptop,
-      title: tr('Laptops Premium', 'لابتوبات فاخرة', 'Premium Laptops'),
-      desc: tr('Les meilleures marques aux meilleurs prix.', 'أفضل الماركات بأفضل الأسعار.', 'Top brands at competitive prices.'),
-      link: '/vente-laptops'
+      featured: true,
     },
     {
+      num: '02',
+      title: tr('REPAIR', 'تصليح', 'REPAIR'),
+      subtitle: tr('Atelier SAV & Diagnostics', 'ورشة الصيانة والتشخيص', 'Workshop Repair & Diagnostics'),
+      desc: tr(
+        'Prise en charge express à Cité Bousehaki avec suivi en ligne par QR code sur votre bon de réception.',
+        'تكفل سريع في حي بوسحاقي مع متابعة فورية عبر رمز QR الموجود على وصل الاستلام.',
+        'Express check-in at Cité Bousehaki with live QR code status tracking from your repair slip.'
+      ),
+      cta: tr('Contacter l\'Atelier', 'تواصل مع الورشة', 'Contact Workshop'),
+      to: '/contact',
+      icon: Wrench,
+      featured: false,
+    },
+    {
+      num: '03',
+      title: tr('UPGRADE', 'تطوير', 'UPGRADE'),
+      subtitle: tr('Pièces & Composants d\'Origine', 'قطع غيار ومكونات أصلية', 'Genuine Parts & Components'),
+      desc: tr(
+        'SSD NVMe, mémoire RAM, cartes graphiques et pièces détachées certifiées compatibles pour booster vos performances.',
+        'أقراص SSD، ذاكرة RAM، كروت شاشة وقطع غيار أصلية متوافقة لرفع أداء جهازك.',
+        'NVMe SSDs, RAM kits, GPUs, and certified spare parts to maximize your system performance.'
+      ),
+      cta: tr('Voir les Pièces', 'تصفح القطع', 'Explore Parts'),
+      to: '/vente-pieces',
       icon: Cpu,
-      title: tr('Pièces d\'origine', 'قطع غيار أصلية', 'Genuine Parts'),
-      desc: tr('Composants certifiés compatibles.', 'مكونات معتمدة ومتوافقة 100%.', 'Certified 100% compatible components.'),
-      link: '/vente-pieces'
+      featured: false,
     },
-    {
-      icon: Truck,
-      title: tr('Livraison Rapide', 'توصيل سريع', 'Fast Delivery'),
-      desc: tr('Livraison sécurisée partout en Algérie.', 'توصيل آمن إلى كل الولايات.', 'Secure delivery across all 58 wilayas.'),
-      link: '/vente-laptops'
-    },
-    {
-      icon: Lock,
-      title: tr('Paiement Sécurisé', 'دفع آمن', 'Secure Payment'),
-      desc: tr('Paiement à la livraison simple et flexible.', 'دفع 100% آمن ومرن عند الاستلام.', '100% secure cash on delivery.'),
-      link: '/vente-pieces'
-    }
   ];
 
   const steps = [
-    { num: 1, title: tr('Choisissez', 'اختر', 'Choose'), desc: tr('Votre produit ou service', 'منتجك أو خدمتك', 'Your product or service') },
-    { num: 2, title: tr('Commandez', 'اطلب', 'Order'), desc: tr('En ligne en toute sécurité', 'عبر الإنترنت بأمان', 'Safely online') },
-    { num: 3, title: tr('Nous préparons', 'نجهز طلبك', 'We Prepare'), desc: tr('Votre commande avec soin', 'طلبك بكل عناية', 'Your order with care') },
-    { num: 4, title: tr('Nous livrons', 'نوصل لك', 'We Deliver'), desc: tr('Rapide et sécurisé', 'سريع وآمن', 'Fast and secure') },
-    { num: 5, title: tr('Vous profitez', 'استمتع بجهازك', 'Enjoy'), desc: tr('Garanti et vérifié', 'مضمون ومفحوص', 'Tested & guaranteed') },
+    { num: '01', title: tr('Choisissez', 'اختر', 'Select'), desc: tr('Parcourez le stock réel disponible.', 'تصفح المنتجات المتوفرة فعلياً.', 'Browse real available stock.') },
+    { num: '02', title: tr('Commandez', 'اطلب', 'Order'), desc: tr('Validation simple sans créer de compte.', 'تأكيد سريع بدون إنشاء حساب.', 'Fast checkout with no account required.') },
+    { num: '03', title: tr('Confirmation', 'تأكيد هاتفي', 'Confirmation'), desc: tr('Notre équipe vérifie et prépare votre colis.', 'فريقنا يؤكد ويجهز طردك بعناية.', 'Our team verifies and packs your order.') },
+    { num: '04', title: tr('Livraison', 'استلام ودفع', 'Delivery'), desc: tr('58 wilayas, paiement à la réception.', '58 ولاية مع الدفع عند الاستلام.', '58 wilayas, cash on delivery.') },
   ];
-
-  const testimonials = [
-    {
-      name: 'Yacine B.',
-      text: tr(
-        'Service rapide et professionnel ! Mon laptop fonctionne comme neuf. Merci NH TECH.',
-        'خدمة سريعة واحترافية! لابتوبي عاد يعمل كالجديد تماماً. شكراً NH TECH.',
-        'Fast and professional service! My laptop runs like brand new again. Thanks NH TECH.'
-      ),
-      rating: 5
-    },
-    {
-      name: 'Safia M.',
-      text: tr(
-        'J\'ai reçu ma commande très rapidement et en parfait état. Je recommande à 100%.',
-        'استلمت طلبي بسرعة كبيرة وفي حالة ممتازة. أنصح بهم 100%.',
-        'Received my order very quickly and in perfect condition. 100% recommended.'
-      ),
-      rating: 5
-    },
-    {
-      name: 'Amine K.',
-      text: tr(
-        'Très bon conseil pour le choix des pièces et montage impeccable avec stress-test.',
-        'نصائح ممتازة لاختيار القطع وتجميع احترافي جداً مع اختبار الأداء.',
-        'Great advice choosing the right parts and spotless assembly with full stress-testing.'
-      ),
-      rating: 5
-    }
-  ];
-
-  const popularProducts = useMemo(() => {
-    const combined: Array<{
-      id: string;
-      name: string;
-      specs: string;
-      price: string;
-      badge: string | null;
-      badgeClass?: string;
-      image: string;
-      type: 'laptop' | 'piece';
-      rawPrice: number;
-      stock: number;
-    }> = [];
-
-    laptops.forEach((l) => {
-      combined.push({
-        id: l.id,
-        name: (isAr ? l.name?.ar : l.name?.fr) || l.name?.fr || l.name?.ar || 'Laptop',
-        specs: [l.specs?.cpu, l.specs?.ram, l.specs?.gpu].filter(Boolean).join(' • ') || (l.brand || ''),
-        price: `${(l.price || 0).toLocaleString()} DZD`,
-        badge: l.condition === 'Neuf' ? (lang === 'ar' ? 'جديد' : lang === 'en' ? 'New' : 'Neuf') : null,
-        badgeClass: 'nh-badge-new',
-        image: formatImageUrl(l.image) || PRODUCT_PLACEHOLDER,
-        type: 'laptop',
-        rawPrice: l.price || 0,
-        stock: l.stock ?? 0,
-      });
-    });
-
-    pieces.forEach((p) => {
-      combined.push({
-        id: p.id,
-        name: p.name || (lang === 'ar' ? 'قطعة' : lang === 'en' ? 'Part' : 'Pièce'),
-        specs: [p.brand, p.ref].filter(Boolean).join(' • ') || (p.categoryLabel || ''),
-        price: `${(p.price || 0).toLocaleString()} DZD`,
-        badge: null,
-        badgeClass: undefined,
-        image: formatImageUrl(p.image) || PRODUCT_PLACEHOLDER,
-        type: 'piece',
-        rawPrice: p.price || 0,
-        stock: p.stock ?? 0,
-      });
-    });
-
-    return combined.slice(0, 8);
-  }, [laptops, pieces, isAr, lang]);
 
   const faqs = [
     {
       q: tr('Quels sont les délais de livraison ?', 'ما هي مواعيد التسليم؟', 'What are the delivery times?'),
       a: tr(
-        'La livraison est effectuée sous 24h à 48h dans toutes les wilayas avec paiement à la livraison.',
-        'يتم التوصيل في غضون 24 إلى 48 ساعة في جميع الولايات مع الدفع عند الاستلام.',
+        'La livraison est effectuée sous 24h à 48h dans les 58 wilayas avec paiement à la livraison.',
+        'يتم التوصيل في غضون 24 إلى 48 ساعة في جميع الولايات الـ 58 مع الدفع عند الاستلام.',
         'Delivery takes 24 to 48 hours across all 58 wilayas with cash on delivery.'
       )
     },
     {
-      q: tr('Comment suivre ma commande ou réparation ?', 'كيف يمكنني متابعة طلبي أو صيانة جهازي؟', 'How can I track my order or repair?'),
+      q: tr('Comment suivre ma réparation ou ma commande ?', 'كيف أتابع صيانة جهازي أو طلبيتي؟', 'How do I track my repair or order?'),
       a: tr(
-        'Cliquez sur "Suivi Livraison" en haut de la page ou scannez le QR code sur votre bon de réception SAV.',
-        'انقر على "تتبع الشحنة" أعلى الصفحة أو امسح رمز QR الموجود على وصل الصيانة.',
-        'Click "Order Tracking" in the header or scan the QR code on your repair receipt.'
+        'Utilisez la barre de suivi ci-dessus ou scannez le QR code imprimé sur votre bon de réception SAV.',
+        'استخدم شريط التتبع أعلاه أو امسح رمز QR المطبوع على وصل الصيانة.',
+        'Use the tracking bar above or scan the QR code printed on your repair receipt.'
       )
     },
     {
-      q: tr('Les produits sont-ils garantis ?', 'هل المنتجات مضمونة؟', 'Do products come with a warranty?'),
+      q: tr('Où se situe la boutique NH TECH ?', 'أين يقع محل NH TECH؟', 'Where is NH TECH located?'),
       a: tr(
-        'Oui, chaque produit vendu affiche sa durée de garantie officielle vérifiée en boutique.',
-        'نعم، كل منتج معروض يحمل مدة ضمان رسمية موثقة في المحل.',
-        'Yes, every product displays its official warranty duration verified at our shop.'
+        'Cité Bousehaki, Bab Ezzouar, Alger. Ouvert du samedi au jeudi de 9h00 à 19h00.',
+        'حي بوسحاقي، باب الزوار، الجزائر العاصمة. مفتوح من السبت إلى الخميس من 9:00 إلى 19:00.',
+        'Cité Bousehaki, Bab Ezzouar, Algiers. Open Saturday to Thursday, 9:00 AM to 7:00 PM.'
       )
     },
     {
-      q: tr('Puis-je retourner un produit ?', 'هل يمكنني إرجاع المنتج؟', 'Can I return a product?'),
+      q: tr('Les produits sont-ils garantis ?', 'هل المنتجات مضمونة؟', 'Do products include a warranty?'),
       a: tr(
-        'Oui, notre politique de retour vous permet d\'échanger ou retourner un produit sous 7 jours selon les conditions de garantie.',
-        'نعم، تتيح سياسة الإرجاع إمكانية استبدال أو إرجاع المنتج خلال 7 أيام وفق شروط الضمان.',
-        'Yes, our return policy allows exchanges or returns within 7 days under warranty terms.'
+        'Oui, chaque laptop et pièce affiche sa garantie officielle vérifiée en atelier avant remise ou expédition.',
+        'نعم، كل حاسوب وقطعة غيار مرفق بضمان رسمي ومفحوص في الورشة قبل التسليم أو الشحن.',
+        'Yes, every laptop and part includes official warranty verified in our workshop before pickup or shipping.'
       )
-    }
+    },
   ];
 
   const handleNewsletterSubmit = async (e: React.FormEvent) => {
@@ -254,22 +212,13 @@ export default function HomePage() {
     try {
       await subscribeNewsletter(newsletterEmail, lang);
       showToast(
-        tr(
-          'Merci ! Votre inscription à la newsletter est confirmée.',
-          'تم الاشتراك في النشرة الإخبارية بنجاح!',
-          'Thank you! Your newsletter subscription is confirmed.'
-        ),
+        tr('Inscription confirmée !', 'تم الاشتراك في النشرة الإخبارية بنجاح!', 'Subscription confirmed!'),
         'success'
       );
       setNewsletterEmail('');
-    } catch (err) {
-      console.warn('Newsletter subscribe error:', err);
+    } catch {
       showToast(
-        tr(
-          'Impossible de valider votre inscription. Vérifiez votre email et réessayez.',
-          'تعذر تسجيل الاشتراك. تحقق من البريد الإلكتروني وحاول مجدداً.',
-          'Could not subscribe. Please check your email and try again.'
-        ),
+        tr('Impossible de valider votre inscription. Vérifiez votre email.', 'تعذر تسجيل الاشتراك. تحقق من البريد الإلكتروني.', 'Could not subscribe. Please check your email.'),
         'error'
       );
     } finally {
@@ -279,150 +228,275 @@ export default function HomePage() {
 
   return (
     <div className="page-enter">
-      {/* ===== HERO SECTION ===== */}
-      <section className="hero" style={{ padding: '60px 0 80px', position: 'relative' }}>
+      {/* ===== ASYMMETRIC 60/40 HARDWARE HERO ===== */}
+      <section className="hero nh-cyber-pattern">
         <div className="container">
           <div className="hero-grid">
-
-            {/* Left Content */}
-            <div className="hero-content">
-              <div className="nh-hero-tagline">
-                <Sparkles size={14} color="#00F0FF" />
-                {tr('BIENVENUE CHEZ NH TECH', 'مرحباً بكم في NH TECH', 'WELCOME TO NH TECH')}
+            <div>
+              <div className="hero-pillars-rail">
+                {tr('BUILD • REPAIR • UPGRADE', 'تجميع • تصليح • تطوير', 'BUILD • REPAIR • UPGRADE')}
               </div>
 
-              <h1 style={{ fontSize: 'clamp(2.4rem, 4.5vw, 3.8rem)', lineHeight: 1.12, fontWeight: 900, marginBottom: '18px' }}>
-                {tr('Votre Tech.', 'تكنولوجيتك.', 'Your Tech.')}<br />
-                <span className="gradient-text">{tr('Notre Expertise.', 'خبرتنا.', 'Our Expertise.')}</span>
+              <h1>
+                {tr('La technologie en toute confiance.', 'تكنولوجيا تثق بها.', 'Technology you can trust.')}
+                <br />
+                <span className="gradient-text">
+                  {tr('La performance sans limites.', 'أداء بلا حدود.', 'Performance without limits.')}
+                </span>
               </h1>
 
-              <p className="hero-subtitle" style={{ fontSize: '1.1rem', color: 'var(--text-secondary)', lineHeight: 1.6, marginBottom: '28px', maxWidth: '520px' }}>
+              <p className="hero-subtitle">
                 {tr(
-                  'Laptops haute performance, pièces d\'origine et service de réparation professionnel.',
-                  'لابتوبات عالية الأداء، قطع غيار أصلية وخدمة صيانة احترافية.',
-                  'High-performance laptops, genuine hardware parts, and professional repair service.'
+                  'Laptops sélectionnés, composants d\'origine et atelier SAV à Cité Bousehaki, Bab Ezzouar.',
+                  'لابتوبات مختارة، قطع غيار أصلية وورشة صيانة احترافية في حي بوسحاقي، باب الزوار.',
+                  'Curated laptops, genuine hardware parts, and workshop repair at Cité Bousehaki, Bab Ezzouar.'
                 )}
               </p>
 
-              <div className="hero-buttons" style={{ display: 'flex', gap: '14px', flexWrap: 'wrap', marginBottom: '36px' }}>
-                <Link to="/vente-laptops" className="btn btn-primary btn-lg" style={{ background: 'var(--gradient-principal)', border: 'none', color: '#FFFFFF', fontWeight: 800 }}>
-                  {tr('Découvrir nos Laptops', 'تصفح اللابتوبات', 'Explore Laptops')} <ArrowRight size={18} />
+              <div className="hero-cta-row">
+                <Link to="/vente-laptops" className="btn btn-primary btn-lg">
+                  <Laptop size={17} />
+                  <span>{tr('Nos Laptops', 'تصفح اللابتوبات', 'Explore Laptops')}</span>
                 </Link>
                 <button
                   type="button"
-                  onClick={() => setTrackingOpen(true)}
+                  onClick={() => { setPrefilledTrackingCode(''); setPrefilledTrackingPhone(''); setTrackingOpen(true); }}
                   className="btn btn-secondary btn-lg"
-                  style={{ border: '1px solid var(--border-color)', cursor: 'pointer' }}
                 >
-                  <Truck size={18} color="var(--color-primary)" />
-                  {tr('Suivre ma commande / Réparation', 'متابعة الطلبية / الصيانة', 'Track Order / Repair')}
+                  <Search size={17} />
+                  <span>{tr('Suivre ma réparation / commande', 'متابعة الصيانة / الطلبية', 'Track Repair / Order')}</span>
                 </button>
               </div>
 
-              {/* Trust Bar */}
-              <div className="nh-trust-bar">
-                <div className="nh-trust-item"><ShieldCheck size={16} color="#00F0FF" /> {tr('Produits 100% Certifiés', 'منتجات 100% معتمدة', '100% Certified Products')}</div>
-                <div className="nh-trust-item"><Award size={16} color="#00F0FF" /> {tr('Garantie officielle', 'ضمان رسمي', 'Official Warranty')}</div>
-                <div className="nh-trust-item"><Truck size={16} color="#00F0FF" /> {tr('Livraison 58 wilayas', 'توصيل لـ 58 ولاية', '58-Wilaya Delivery')}</div>
+              <div className="hero-trust-row">
+                <span className="hero-trust-item"><ShieldCheck size={16} color="var(--accent-text)" /> {tr('Produits certifiés', 'منتجات معتمدة', 'Certified products')}</span>
+                <span className="hero-trust-item"><Award size={16} color="var(--accent-text)" /> {tr('Garantie atelier', 'ضمان الورشة', 'Workshop warranty')}</span>
+                <span className="hero-trust-item"><Truck size={16} color="var(--accent-text)" /> {tr('Livraison 58 wilayas', 'توصيل لـ 58 ولاية', '58-wilaya delivery')}</span>
               </div>
             </div>
 
-            {/* Right Visual + Quick Access Cards */}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '20px', position: 'relative' }}>
-
-              {/* Top Quick Access Cards */}
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '14px' }}>
-                <button
-                  type="button"
-                  className="nh-quick-card"
-                  onClick={() => setTrackingOpen(true)}
-                  style={{ border: '1px solid var(--border-color)', textAlign: isAr ? 'right' : 'left', cursor: 'pointer' }}
-                >
-                  <div style={{ width: '38px', height: '38px', borderRadius: '10px', background: 'var(--bg-accent-dynamic)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--color-accent-dynamic)', flexShrink: 0 }}>
-                    <Wrench size={20} />
-                  </div>
-                  <div>
-                    <div style={{ fontSize: '0.85rem', fontWeight: 800, color: 'var(--text-primary)' }}>{tr('Suivi SAV Réparation', 'متابعة الصيانة', 'Repair Tracking')}</div>
-                    <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>{tr('Suivez votre dossier →', 'حالة تصليح جهازك ←', 'Track your repair →')}</div>
-                  </div>
-                </button>
-
-                <Link to="/vente-pieces" className="nh-quick-card" style={{ textDecoration: 'none', color: 'inherit' }}>
-                  <div style={{ width: '38px', height: '38px', borderRadius: '10px', background: 'var(--bg-accent-dynamic)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--color-accent-dynamic)', flexShrink: 0 }}>
-                    <ShoppingBag size={20} />
-                  </div>
-                  <div>
-                    <div style={{ fontSize: '0.85rem', fontWeight: 800 }}>{tr('Composants & Pièces', 'قطع الغيار والعتاد', 'Parts & Hardware')}</div>
-                    <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>{tr('Découvrez notre catalogue →', 'تصفح العتاد المتوفر ←', 'Browse our catalog →')}</div>
-                  </div>
-                </Link>
-              </div>
-
-              {/* Central Glowing Tech Card */}
-              <div style={{
-                position: 'relative',
-                borderRadius: '24px',
-                overflow: 'hidden',
-                border: '1.5px solid rgba(0, 240, 255, 0.25)',
-                boxShadow: '0 20px 60px rgba(0, 87, 255, 0.25)',
-                height: '320px',
-                background: '#07090E'
-              }}>
+            <div>
+              <div className="hero-visual-frame">
                 <img
-                  src="https://images.unsplash.com/photo-1587202372775-e229f172b9d7?auto=format&fit=crop&w=800&q=80"
-                  alt="NH TECH High Performance Hardware"
+                  src="https://images.unsplash.com/photo-1587202372775-e229f172b9d7?auto=format&fit=crop&w=900&q=82"
+                  alt="NH TECH Atelier Hardware"
+                  width={800}
+                  height={500}
+                  fetchPriority="high"
+                  decoding="async"
                   onError={(e) => { e.currentTarget.src = PRODUCT_PLACEHOLDER; }}
-                  style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                 />
-                <div style={{
-                  position: 'absolute',
-                  inset: 0,
-                  background: 'linear-gradient(180deg, rgba(7, 9, 14, 0.2) 0%, rgba(7, 9, 14, 0.82) 100%)',
-                  display: 'flex',
-                  alignItems: 'flex-end',
-                  padding: '24px'
-                }}>
-                  <div>
-                    <span style={{ background: 'var(--bleu)', color: '#FFFFFF', padding: '4px 10px', borderRadius: '8px', fontSize: '0.75rem', fontWeight: 800, textTransform: 'uppercase' }}>
-                      {tr('NH TECH ATELIER', 'ورشة NH TECH', 'NH TECH WORKSHOP')}
+                <div className="hero-visual-overlay">
+                  <div className="hero-status-pill">
+                    <span className="status-dot" style={{ background: openNow ? '#22C55E' : '#EF4444' }} />
+                    <span>
+                      {openNow
+                        ? tr('Atelier ouvert · 9h–19h', 'الورشة مفتوحة · 9:00–19:00', 'Workshop open · 9AM–7PM')
+                        : tr('Atelier fermé · Sam–Jeu 9h–19h', 'الورشة مغلقة · السبت–الخميس 9:00–19:00', 'Workshop closed · Sat–Thu 9AM–7PM')}
                     </span>
-                    <h3 style={{ fontSize: '1.3rem', marginTop: '8px', color: '#FFFFFF' }}>
-                      {tr('Assemblage & Réparation High-End', 'تجميع وتصليح احترافي', 'High-End PC Builds & Repair')}
-                    </h3>
+                  </div>
+                  <div>
+                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', color: '#00F0FF', fontSize: '0.78rem', fontWeight: 700, marginBottom: '4px' }}>
+                      <MapPin size={14} />
+                      <span>{CONTACT_INFO.address[lang] || CONTACT_INFO.address.fr}</span>
+                    </div>
+                    <h2 style={{ fontSize: '1.15rem', color: '#FFFFFF', fontWeight: 700 }}>
+                      {tr('Assemblage & SAV High-End', 'تجميع وصيانة احترافية', 'High-End Builds & Repair')}
+                    </h2>
                   </div>
                 </div>
               </div>
 
-            </div>
+              <div className="hero-dock">
+                <button
+                  type="button"
+                  className="hero-dock-btn"
+                  onClick={() => { setPrefilledTrackingCode(''); setPrefilledTrackingPhone(''); setTrackingOpen(true); }}
+                >
+                  <div className="hero-dock-icon"><Wrench size={18} /></div>
+                  <div>
+                    <div style={{ fontSize: '0.84rem', fontWeight: 700 }}>{tr('Suivi SAV', 'متابعة الصيانة', 'Repair Tracking')}</div>
+                    <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>{tr('Via code REP / QR', 'برمز REP أو QR', 'By REP code / QR')}</div>
+                  </div>
+                </button>
 
+                <Link to="/vente-pieces" className="hero-dock-btn">
+                  <div className="hero-dock-icon"><Cpu size={18} /></div>
+                  <div>
+                    <div style={{ fontSize: '0.84rem', fontWeight: 700 }}>{tr('Pièces PC', 'قطع الغيار', 'PC Parts')}</div>
+                    <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>{tr('Stock en direct', 'المتوفر حالياً', 'Live stock')}</div>
+                  </div>
+                </Link>
+              </div>
+            </div>
           </div>
         </div>
       </section>
 
-      {/* ===== SECTION 1: SERVICES ===== */}
+      {/* ===== LIVE PUBLISHED CATALOG (ABOVE THE FOLD PRIORITY) ===== */}
       <section className="section">
         <div className="container">
-          <div className="section-title" style={{ textAlign: 'center', marginBottom: '44px' }}>
-            <h2>{tr('Nos services, votre tranquillité', 'خدماتنا، راحة بالك', 'Our Services, Your Peace of Mind')}</h2>
-            <p className="subtitle" style={{ color: 'var(--text-secondary)' }}>
-              {tr('Tout ce dont vous avez besoin, au même endroit.', 'كل ما تحتاجه في مكان واحد.', 'Everything you need, all in one place.')}
-            </p>
+          <div className="section-head">
+            <div>
+              <h2>{tr('Stock disponible en ligne', 'المنتجات المتوفرة حالياً', 'Available Online Stock')}</h2>
+              <p>{tr('Synchronisé directement avec notre boutique de Bab Ezzouar.', 'محدّث مباشرة مع مخزون محلنا في باب الزوار.', 'Synced directly with our Bab Ezzouar shop inventory.')}</p>
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className={`filter-pill ${catalogTab === 'all' ? 'active' : ''}`}
+                onClick={() => setCatalogTab('all')}
+              >
+                {tr('Tous', 'الكل', 'All')}
+              </button>
+              <button
+                type="button"
+                className={`filter-pill ${catalogTab === 'laptop' ? 'active' : ''}`}
+                onClick={() => setCatalogTab('laptop')}
+              >
+                {tr('Laptops', 'لابتوبات', 'Laptops')} ({laptops.length})
+              </button>
+              <button
+                type="button"
+                className={`filter-pill ${catalogTab === 'piece' ? 'active' : ''}`}
+                onClick={() => setCatalogTab('piece')}
+              >
+                {tr('Pièces', 'قطع غيار', 'Parts')} ({pieces.length})
+              </button>
+            </div>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '20px' }}>
-            {services.map((s, idx) => {
-              const IconComp = s.icon;
+          {loadingCatalog ? (
+            <div className="product-grid">
+              {[0, 1, 2, 3].map((idx) => (
+                <div key={idx} className="product-card" style={{ padding: '14px', gap: '12px' }}>
+                  <div className="nh-skeleton" style={{ aspectRatio: '16 / 10', width: '100%' }} />
+                  <div className="nh-skeleton" style={{ height: '18px', width: '72%' }} />
+                  <div className="nh-skeleton" style={{ height: '14px', width: '50%' }} />
+                  <div className="nh-skeleton" style={{ height: '38px', width: '100%' }} />
+                </div>
+              ))}
+            </div>
+          ) : catalogItems.length === 0 ? (
+            <div className="card" style={{ textAlign: 'center', padding: '44px 20px' }}>
+              <p style={{ color: 'var(--text-secondary)', margin: '0 0 18px' }}>
+                {tr(
+                  'Aucun produit publié dans cette catégorie pour le moment.',
+                  'لا توجد منتجات منشورة في هذا القسم حالياً.',
+                  'No published products in this category right now.'
+                )}
+              </p>
+              <div style={{ display: 'flex', gap: '10px', justifyContent: 'center', flexWrap: 'wrap' }}>
+                <Link to="/contact" className="btn btn-primary btn-sm">{tr('Demander un devis', 'اطلب تسعيرة', 'Request a Quote')}</Link>
+                <a href={CONTACT_INFO.commercial.whatsapp} target="_blank" rel="noopener noreferrer" className="btn btn-secondary btn-sm">
+                  <MessageCircle size={15} /> WhatsApp
+                </a>
+              </div>
+            </div>
+          ) : (
+            <>
+              <div className="product-grid">
+                {catalogItems.map((item) => {
+                  const detailUrl = item.type === 'laptop' ? `/laptop/${item.id}` : `/piece/${item.id}`;
+                  return (
+                    <article key={`${item.type}-${item.id}`} className="product-card">
+                      <Link to={detailUrl} className="product-card-media">
+                        <img
+                          src={item.image}
+                          alt={item.name}
+                          loading="lazy"
+                          decoding="async"
+                          onError={(e) => { e.currentTarget.src = PRODUCT_PLACEHOLDER; }}
+                        />
+                        {item.badge && <span className="product-badge">{item.badge}</span>}
+                      </Link>
+                      <div className="product-card-body">
+                        {item.brand && <div className="product-meta"><span>{item.brand}</span></div>}
+                        <Link to={detailUrl} style={{ textDecoration: 'none' }}>
+                          <h3 className="product-card-title">{item.name}</h3>
+                        </Link>
+                        {item.chips.length > 0 && (
+                          <div className="spec-chips">
+                            {item.chips.map((chip, i) => (
+                              <span key={i} className="spec-chip">{chip}</span>
+                            ))}
+                          </div>
+                        )}
+                        <div className="product-card-footer">
+                          <div className="product-price-row">
+                            <span className="product-price">{item.price.toLocaleString()} DZD</span>
+                            <span className={item.stock > 3 ? 'product-stock-ok' : 'product-stock-low'}>
+                              {item.stock > 3
+                                ? tr('En stock', 'متوفر', 'In stock')
+                                : tr(`${item.stock} restant(s)`, `${item.stock} فقط`, `${item.stock} left`)}
+                            </span>
+                          </div>
+                          <div className="product-actions">
+                            <Link to={detailUrl} className="btn btn-secondary btn-sm">
+                              {tr('Détails', 'التفاصيل', 'Details')}
+                            </Link>
+                            <button
+                              type="button"
+                              className="btn btn-primary btn-sm"
+                              onClick={(e) => addToCart({
+                                id: item.id,
+                                name: item.name,
+                                price: item.price,
+                                image: item.image,
+                                maxStock: item.stock,
+                                specs: item.chips.join(' • '),
+                                type: item.type,
+                              }, e)}
+                            >
+                              <ShoppingCart size={14} /> {tr('Panier', 'للسلة', 'Add')}
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'center', gap: '12px', marginTop: '28px', flexWrap: 'wrap' }}>
+                <Link to="/vente-laptops" className="btn btn-secondary">
+                  {tr('Tout voir — Laptops', 'عرض كل اللابتوبات', 'View All Laptops')} <ArrowRight size={15} />
+                </Link>
+                <Link to="/vente-pieces" className="btn btn-secondary">
+                  {tr('Tout voir — Pièces', 'عرض كل القطع', 'View All Parts')} <ArrowRight size={15} />
+                </Link>
+              </div>
+            </>
+          )}
+        </div>
+      </section>
+
+      {/* ===== 3 BRAND PILLARS: BUILD • REPAIR • UPGRADE ===== */}
+      <section className="section section-alt section-lazy">
+        <div className="container">
+          <div className="section-head">
+            <div>
+              <h2>{tr('Trois piliers. Une exigence.', 'ثلاث ركائز. معيار واحد.', 'Three Pillars. One Standard.')}</h2>
+              <p>{tr('De la configuration sur-mesure à la réparation de précision.', 'من التجميع حسب الطلب إلى الصيانة الدقيقة.', 'From custom builds to precision hardware repair.')}</p>
+            </div>
+          </div>
+
+          <div className="nh-pillars-grid">
+            {pillars.map((p) => {
+              const Icon = p.icon;
               return (
-                <Link to={s.link} key={idx} style={{ textDecoration: 'none', color: 'inherit' }}>
-                  <div className="formation-card" style={{ padding: '24px', borderRadius: '18px', background: 'var(--bg-card)', border: '1px solid var(--border-color)', transition: 'all 0.25s ease', height: '100%' }}>
-                    <div style={{ width: '48px', height: '48px', borderRadius: '14px', background: 'var(--bg-accent-dynamic)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--color-accent-dynamic)', marginBottom: '16px' }}>
-                      <IconComp size={24} />
+                <Link key={p.num} to={p.to} className={`nh-pillar-card ${p.featured ? 'featured' : ''}`}>
+                  <div>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '16px' }}>
+                      <span className="nh-pillar-num">{p.num} / {p.title}</span>
+                      <div className="hero-dock-icon"><Icon size={18} /></div>
                     </div>
-                    <h3 style={{ fontSize: '1.15rem', marginBottom: '8px' }}>{s.title}</h3>
-                    <p style={{ fontSize: '0.88rem', color: 'var(--text-secondary)', lineHeight: 1.5, marginBottom: '16px' }}>{s.desc}</p>
-                    <div style={{ color: 'var(--color-accent-dynamic)', fontWeight: 700, fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                      {tr('Découvrir', 'اكتشف', 'Explore')} <ArrowRight size={14} />
-                    </div>
+                    <h3 style={{ fontSize: '1.22rem', marginBottom: '10px' }}>{p.subtitle}</h3>
+                    <p style={{ margin: 0, fontSize: '0.9rem', color: 'var(--text-secondary)', lineHeight: 1.6 }}>{p.desc}</p>
+                  </div>
+                  <div style={{ color: 'var(--accent-text)', fontWeight: 700, fontSize: '0.86rem', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                    {p.cta} <ArrowRight size={15} />
                   </div>
                 </Link>
               );
@@ -431,311 +505,173 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* ===== SECTION 2: HOW IT WORKS ===== */}
-      <section className="section" style={{ background: 'var(--bg-secondary)', padding: '70px 0' }}>
+      {/* ===== INLINE QUICK TRACKING BAR ===== */}
+      <section className="section section-lazy">
         <div className="container">
-          <div className="section-title" style={{ textAlign: 'center', marginBottom: '44px' }}>
-            <h2>{tr('Comment ça marche ?', 'كيف يعمل الموقع؟', 'How It Works')}</h2>
-            <p className="subtitle" style={{ color: 'var(--text-secondary)' }}>
-              {tr('Une expérience simple et rapide en 5 étapes.', 'تجربة بسيطة وسريعة في 5 خطوات.', 'A simple, fast 5-step experience.')}
-            </p>
-          </div>
+          <div className="nh-track-strip">
+            <div>
+              <h2 style={{ fontSize: 'clamp(1.35rem, 2.4vw, 1.85rem)', marginBottom: '8px' }}>
+                {tr('Suivi instantané SAV & Livraison', 'تتبع فوري للصيانة والطلبيات', 'Instant Repair & Order Tracking')}
+              </h2>
+              <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: '0.92rem' }}>
+                {tr(
+                  'Entrez votre numéro de dossier (REP-...) ou de commande (CMD-...) et votre téléphone.',
+                  'أدخل رقم الملف (REP-...) أو الطلبية (CMD-...) ورقم الهاتف.',
+                  'Enter your dossier (REP-...) or order (CMD-...) code and phone number.'
+                )}
+              </p>
+            </div>
 
-          <div className="nh-steps-container">
-            {steps.map((st) => (
-              <div key={st.num} className="nh-step-item">
-                <div className="nh-step-num">{st.num}</div>
-                <h4 style={{ fontSize: '1rem', marginBottom: '4px' }}>{st.title}</h4>
-                <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', lineHeight: 1.4 }}>{st.desc}</p>
-              </div>
-            ))}
+            <form className="nh-track-form" onSubmit={handleQuickTrackSubmit}>
+              <input
+                type="text"
+                className="nh-input"
+                placeholder={tr('REP-... ou CMD-...', 'REP-... أو CMD-...', 'REP-... or CMD-...')}
+                value={quickCode}
+                onChange={(e) => setQuickCode(e.target.value)}
+                required
+              />
+              <input
+                type="tel"
+                className="nh-input"
+                placeholder={tr('Téléphone (4+ chiffres)', 'الهاتف (4 أرقام على الأقل)', 'Phone (4+ digits)')}
+                value={quickPhone}
+                onChange={(e) => setQuickPhone(e.target.value)}
+                required
+              />
+              <button type="submit" className="btn btn-primary">
+                <Search size={16} />
+                <span>{tr('Vérifier', 'تحقق', 'Track')}</span>
+              </button>
+            </form>
           </div>
         </div>
       </section>
 
-      {/* ===== SECTION 3: TESTIMONIALS ===== */}
-      <section className="section">
-        <div className="container">
-          <div className="section-title" style={{ textAlign: 'center', marginBottom: '44px' }}>
-            <h2>{tr('Ce que disent nos clients', 'ماذا يقول زبائننا', 'What Our Customers Say')}</h2>
-            <p className="subtitle" style={{ color: 'var(--text-secondary)' }}>
-              {tr('Votre satisfaction, notre priorité.', 'رضاكم هو أولويتنا القصوى.', 'Your satisfaction is our top priority.')}
-            </p>
-          </div>
-
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '24px', maxWidth: '1080px', margin: '0 auto' }}>
-            {testimonials.map((item, idx) => (
-              <div key={idx} className="formation-card" style={{ padding: '24px', borderRadius: '18px', background: 'var(--bg-card)', border: '1px solid var(--border-color)' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '14px' }}>
-                  <div style={{ width: '40px', height: '40px', borderRadius: '50%', background: 'linear-gradient(135deg, #0057FF 0%, #00F0FF 100%)', color: '#FFF', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800 }}>
-                    {item.name[0]}
-                  </div>
-                  <div>
-                    <div style={{ fontWeight: 800, fontSize: '0.95rem' }}>{item.name}</div>
-                    <div style={{ display: 'flex', gap: '2px', marginTop: '2px' }}>
-                      {[...Array(item.rating)].map((_, i) => (
-                        <Star key={i} size={13} fill="#22C55E" color="#22C55E" />
-                      ))}
-                    </div>
-                  </div>
+      {/* ===== PROCESS + PROOF METRICS ===== */}
+      <section className="section section-alt section-lazy">
+        <div className="container" style={{ display: 'flex', flexDirection: 'column', gap: '36px' }}>
+          <div>
+            <div className="section-head">
+              <h2>{tr('Commander en 4 étapes simples', 'الطلب في 4 خطوات بسيطة', 'Order in 4 Simple Steps')}</h2>
+            </div>
+            <div className="nh-steps-grid">
+              {steps.map((s) => (
+                <div key={s.num} className="nh-step-card">
+                  <div className="nh-step-num">{s.num}</div>
+                  <h3 style={{ fontSize: '1.02rem', marginBottom: '6px' }}>{s.title}</h3>
+                  <p style={{ margin: 0, fontSize: '0.86rem', color: 'var(--text-secondary)' }}>{s.desc}</p>
                 </div>
-                <p style={{ fontSize: '0.9rem', color: 'var(--text-secondary)', lineHeight: 1.6 }}>"{item.text}"</p>
-              </div>
-            ))}
+              ))}
+            </div>
+          </div>
+
+          <div className="stats-strip">
+            <div>
+              <div className="stat-value">+1 500</div>
+              <div className="stat-label">{tr('PC assemblés & réparés', 'حاسوب مجمع ومصلّح', 'PCs built & repaired')}</div>
+            </div>
+            <div>
+              <div className="stat-value">58</div>
+              <div className="stat-label">{tr('Wilayas livrées', 'ولاية مشمولة بالتوصيل', 'Wilayas delivered')}</div>
+            </div>
+            <div>
+              <div className="stat-value">98%</div>
+              <div className="stat-label">{tr('Satisfaction client', 'رضا الزبائن', 'Client satisfaction')}</div>
+            </div>
+            <div>
+              <div className="stat-value">{tr('9h–19h', '9–19', '9AM–7PM')}</div>
+              <div className="stat-label">{tr('Samedi – Jeudi', 'السبت – الخميس', 'Sat – Thu')}</div>
+            </div>
           </div>
         </div>
       </section>
 
-      {/* ===== SECTION 4: POPULAR PRODUCTS ===== */}
-      <section className="section" style={{ background: 'var(--bg-secondary)', padding: '70px 0' }}>
-        <div className="container">
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '36px', gap: '12px', flexWrap: 'wrap' }}>
-            <h2>{tr('Produits populaires', 'المنتجات الأكثر طلباً', 'Popular Products')}</h2>
-            <Link to="/vente-laptops" style={{ color: 'var(--color-accent-dynamic)', fontWeight: 700, textDecoration: 'none', display: 'flex', alignItems: 'center', gap: '6px' }}>
-              {tr('Voir tout', 'عرض الكل', 'View all')} <ArrowRight size={16} />
-            </Link>
-          </div>
-
-          {popularProducts.length === 0 ? (
-            <div style={{ textAlign: 'center', padding: '40px 20px', background: 'var(--bg-card)', borderRadius: '18px', border: '1px solid var(--border-color)' }}>
-              <p style={{ color: 'var(--text-secondary)', fontSize: '0.95rem', marginBottom: '16px' }}>
-                {tr(
-                  'Aucun produit publié pour le moment. Les laptops et pièces publiés depuis l\'application s\'afficheront ici automatiquement !',
-                  'لا توجد منتجات منشورة حالياً. المنتجات التي تنشرها من التطبيق ستظهر هنا تلقائياً!',
-                  'No published products yet. Laptops and parts published from the app will appear here automatically!'
-                )}
-              </p>
-              <div style={{ display: 'flex', gap: '12px', justifyContent: 'center', flexWrap: 'wrap' }}>
-                <Link to="/vente-laptops" className="btn btn-secondary btn-sm">
-                  {tr('Découvrir nos Laptops', 'تصفح اللابتوبات', 'Explore Laptops')}
-                </Link>
-                <Link to="/vente-pieces" className="btn btn-secondary btn-sm">
-                  {tr('Découvrir nos Pièces', 'تصفح قطع الغيار', 'Explore Parts')}
-                </Link>
-              </div>
-            </div>
-          ) : (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: '20px' }}>
-              {popularProducts.map((prod) => {
-                const productUrl = prod.type === 'laptop' ? `/laptop/${prod.id}` : `/piece/${prod.id}`;
-                return (
-                  <div key={prod.id} className="formation-card" style={{ borderRadius: '18px', background: 'var(--bg-card)', border: '1px solid var(--border-color)', overflow: 'hidden' }}>
-                    <Link to={productUrl} style={{ textDecoration: 'none', color: 'inherit', display: 'block' }}>
-                      <div style={{ position: 'relative', height: '180px', overflow: 'hidden', background: '#07090E' }}>
-                        <img
-                          src={prod.image}
-                          alt={prod.name}
-                          onError={(e) => { e.currentTarget.src = PRODUCT_PLACEHOLDER; }}
-                          style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-                        />
-                        {prod.badge && (
-                          <span className={prod.badgeClass} style={{ position: 'absolute', top: '12px', right: '12px' }}>
-                            {prod.badge}
-                          </span>
-                        )}
-                      </div>
-                    </Link>
-                    <div style={{ padding: '20px' }}>
-                      <Link to={productUrl} style={{ textDecoration: 'none', color: 'inherit' }}>
-                        <h3 style={{ fontSize: '1.05rem', marginBottom: '6px' }}>{prod.name}</h3>
-                        <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginBottom: '16px' }}>{prod.specs}</p>
-                      </Link>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px' }}>
-                        <span style={{ fontSize: '1.1rem', fontWeight: 900, color: 'var(--bleu)' }}>{prod.price}</span>
-                        <button
-                          type="button"
-                          onClick={(e) => addToCart({
-                            id: prod.id,
-                            name: prod.name,
-                            price: prod.rawPrice,
-                            image: prod.image,
-                            maxStock: prod.stock,
-                            specs: prod.specs,
-                            type: prod.type
-                          }, e)}
-                          className="btn btn-primary btn-sm"
-                          style={{ padding: '8px 14px', borderRadius: '10px', display: 'flex', alignItems: 'center', gap: '6px' }}
-                        >
-                          <ShoppingCart size={16} />
-                          <span style={{ fontSize: '0.78rem', fontWeight: 700 }}>
-                            {tr('Ajouter', 'إضافة للسلة', 'Add')}
-                          </span>
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
-      </section>
-
-      {/* ===== SECTION 5: FAQ SECTION ===== */}
-      <section className="section">
-        <div className="container">
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '40px', alignItems: 'center' }}>
-
-            {/* Left Support / FAQ Card */}
-            <div style={{
-              background: 'var(--bg-card)',
-              border: '1px solid var(--border-color)',
-              borderRadius: '24px',
-              padding: '32px',
-              textAlign: 'center',
-              boxShadow: 'var(--shadow-lg)'
-            }}>
-              <div style={{
-                width: '72px',
-                height: '72px',
-                borderRadius: '20px',
-                background: 'var(--gradient-principal)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                margin: '0 auto 18px',
-                boxShadow: '0 12px 28px rgba(0, 87, 255, 0.3)'
-              }}>
-                <HelpCircle size={36} color="#FFFFFF" />
-              </div>
-              <h3 style={{ fontSize: '1.45rem', marginBottom: '10px', color: 'var(--text-primary)' }}>
+      {/* ===== FAQ + NEWSLETTER ===== */}
+      <section className="section section-lazy">
+        <div className="container" style={{ display: 'flex', flexDirection: 'column', gap: '56px' }}>
+          <div className="grid-2" style={{ alignItems: 'start', gap: '36px' }}>
+            <div>
+              <h2 style={{ fontSize: 'clamp(1.5rem, 2.8vw, 2rem)', marginBottom: '12px' }}>
                 {tr('Questions fréquentes', 'الأسئلة الشائعة', 'Frequently Asked Questions')}
-              </h3>
-              <p style={{ fontSize: '0.9rem', color: 'var(--text-secondary)', lineHeight: 1.6, marginBottom: '20px' }}>
+              </h2>
+              <p style={{ color: 'var(--text-secondary)', margin: '0 0 22px', maxWidth: '46ch' }}>
                 {tr(
-                  'Une question sur un laptop, une pièce ou votre réparation ? Notre équipe vous répond rapidement.',
-                  'هل لديك سؤال حول لابتوب أو قطعة غيار أو صيانة جهازك؟ فريقنا يجيبك بسرعة.',
-                  'Have a question about a laptop, part, or repair? Our team replies quickly.'
+                  'Besoin d\'un conseil sur une compatibilité ou un devis sur-mesure ? Notre équipe répond directement.',
+                  'هل تحتاج نصيحة حول التوافق أو تسعيرة خاصة؟ فريقنا يجيبك مباشرة.',
+                  'Need advice on compatibility or a custom quote? Our team responds directly.'
                 )}
               </p>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', alignItems: 'center' }}>
-                <Link to="/contact" className="btn btn-primary btn-sm" style={{ padding: '10px 20px', borderRadius: '12px' }}>
-                  {tr('Nous contacter', 'تواصل معنا', 'Contact Us')} <ArrowRight size={14} />
-                </Link>
-                <a
-                  href={CONTACT_INFO.technique.whatsapp}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  style={{ color: '#10B981', fontWeight: 700, fontSize: '0.86rem', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
-                >
-                  <MessageCircle size={15} /> {tr('WhatsApp SAV / Tech', 'واتساب الصيانة (SAV)', 'Repair WhatsApp')}
+              <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+                <Link to="/contact" className="btn btn-primary btn-sm">{tr('Page Contact', 'صفحة الاتصال', 'Contact Page')}</Link>
+                <a href={CONTACT_INFO.technique.whatsapp} target="_blank" rel="noopener noreferrer" className="btn btn-secondary btn-sm">
+                  <MessageCircle size={15} /> {tr('WhatsApp SAV', 'واتساب الصيانة', 'Repair WhatsApp')}
                 </a>
               </div>
             </div>
 
-            {/* Right Accordion List */}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
               {faqs.map((faq, idx) => {
                 const isOpen = openFaq === idx;
                 return (
-                  <div
-                    key={idx}
-                    style={{
-                      background: 'var(--bg-card)',
-                      borderRadius: '14px',
-                      border: '1px solid var(--border-color)',
-                      padding: '18px 22px',
-                      cursor: 'pointer',
-                      transition: 'all 0.2s ease'
-                    }}
-                    onClick={() => setOpenFaq(isOpen ? null : idx)}
-                  >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontWeight: 700, fontSize: '0.95rem' }}>
+                  <div key={idx} className={`nh-faq-item ${isOpen ? 'open' : ''}`}>
+                    <button
+                      type="button"
+                      className="nh-faq-trigger"
+                      aria-expanded={isOpen}
+                      onClick={() => setOpenFaq(isOpen ? null : idx)}
+                    >
                       <span>{faq.q}</span>
-                      <span style={{ fontSize: '1.2rem', color: 'var(--color-accent-dynamic)' }}>{isOpen ? '−' : '+'}</span>
-                    </div>
-                    {isOpen && (
-                      <p style={{ marginTop: '12px', fontSize: '0.88rem', color: 'var(--text-secondary)', lineHeight: 1.6 }}>
-                        {faq.a}
-                      </p>
-                    )}
+                      {isOpen ? <Minus size={16} color="var(--accent-text)" /> : <Plus size={16} color="var(--text-secondary)" />}
+                    </button>
+                    {isOpen && <p className="nh-faq-answer">{faq.a}</p>}
                   </div>
                 );
               })}
             </div>
-
           </div>
-        </div>
-      </section>
 
-      {/* ===== SECTION 6: STATS BAR ===== */}
-      <section className="section" style={{ background: 'var(--bg-secondary)', padding: '50px 0' }}>
-        <div className="container">
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '20px', textAlign: 'center' }}>
-            <div>
-              <Counter end={1500} prefix="+" />
-              <div style={{ color: 'var(--text-secondary)', fontSize: '0.88rem', marginTop: '6px' }}>{tr('PC assemblés & réparés', 'حاسوب تم تجميعه وصيانته', 'PCs Built & Repaired')}</div>
-            </div>
-            <div>
-              <Counter end={5000} prefix="+" />
-              <div style={{ color: 'var(--text-secondary)', fontSize: '0.88rem', marginTop: '6px' }}>{tr('Clients servis', 'زبون تمت خدمته', 'Customers Served')}</div>
-            </div>
-            <div>
-              <Counter end={58} prefix="" />
-              <div style={{ color: 'var(--text-secondary)', fontSize: '0.88rem', marginTop: '6px' }}>{tr('Wilayas livrées', 'ولاية مشمولة بالتوصيل', 'Wilayas Delivered')}</div>
-            </div>
-            <div>
-              <Counter end={98} prefix="" suffix="%" />
-              <div style={{ color: 'var(--text-secondary)', fontSize: '0.88rem', marginTop: '6px' }}>{tr('Avis positifs', 'تقييم إيجابي', 'Positive Reviews')}</div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* ===== SECTION 7: NEWSLETTER BANNER ===== */}
-      <section className="section" style={{ padding: '60px 0' }}>
-        <div className="container">
           <div className="nh-newsletter-box">
-            <div style={{ display: 'flex', alignItems: 'center', gap: '20px' }}>
-              <div style={{ width: '56px', height: '56px', borderRadius: '16px', background: 'rgba(255, 255, 255, 0.2)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                <Mail size={30} color="#FFFFFF" />
+            <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
+              <div style={{ width: '50px', height: '50px', borderRadius: '12px', background: 'rgba(255,255,255,0.16)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                <Mail size={24} color="#FFFFFF" />
               </div>
               <div>
-                <h3 style={{ fontSize: '1.4rem', fontWeight: 800, color: '#FFFFFF' }}>
-                  {tr('Restez informé de nos offres et nouveautés', 'ابقَ على اطلاع بأحدث العروض والجديد', 'Stay Updated on Deals & New Arrivals')}
+                <h3 style={{ fontSize: '1.25rem', color: '#FFFFFF', marginBottom: '4px' }}>
+                  {tr('Alertes arrivages & nouveautés', 'تنبيهات الوصول الجديد والعروض', 'New Arrivals & Stock Alerts')}
                 </h3>
-                <p style={{ color: 'rgba(255, 255, 255, 0.85)', fontSize: '0.9rem', marginTop: '4px' }}>
-                  {tr('Inscrivez-vous à notre newsletter.', 'اشترك الآن في نشرتنا البريدية.', 'Subscribe to our newsletter.')}
+                <p style={{ margin: 0, color: 'rgba(255,255,255,0.82)', fontSize: '0.88rem' }}>
+                  {tr('Recevez nos nouveaux laptops et composants en avant-première.', 'كن أول من يعرف عن اللابتوبات والقطع الجديدة.', 'Be first to hear about new laptops and components.')}
                 </p>
               </div>
             </div>
 
-            <form onSubmit={handleNewsletterSubmit} style={{ display: 'flex', gap: '10px', flex: 1, width: '100%', flexWrap: 'wrap' }}>
+            <form onSubmit={handleNewsletterSubmit} style={{ display: 'flex', gap: '10px', flex: 1, minWidth: '260px', flexWrap: 'wrap' }}>
               <input
                 type="email"
                 required
-                placeholder={tr('Votre adresse email', 'بريدك الإلكتروني', 'Your email address')}
+                placeholder={tr('votre@email.com', 'بريدك الإلكتروني', 'you@email.com')}
                 value={newsletterEmail}
-                onChange={e => setNewsletterEmail(e.target.value)}
+                onChange={(e) => setNewsletterEmail(e.target.value)}
                 style={{
                   flex: 1,
-                  minWidth: '200px',
-                  padding: '12px 18px',
-                  borderRadius: '12px',
-                  border: 'none',
-                  outline: 'none',
+                  minWidth: '180px',
+                  padding: '12px 16px',
+                  borderRadius: '8px',
+                  border: '1px solid rgba(255,255,255,0.2)',
                   background: '#FFFFFF',
-                  color: '#07090E',
-                  fontSize: '0.9rem'
+                  color: '#0B0C10',
+                  fontSize: '0.9rem',
+                  outline: 'none'
                 }}
               />
               <button
                 type="submit"
                 disabled={newsletterSubmitting}
-                style={{
-                  background: '#07090E',
-                  color: '#FFFFFF',
-                  fontWeight: 800,
-                  padding: '12px 20px',
-                  borderRadius: '12px',
-                  border: 'none',
-                  cursor: newsletterSubmitting ? 'not-allowed' : 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '6px'
-                }}
+                className="btn"
+                style={{ background: '#0B0C10', color: '#FFFFFF', border: '1px solid rgba(255,255,255,0.2)', padding: '12px 20px' }}
               >
-                {tr("S'inscrire", 'اشتراك', 'Subscribe')} <Send size={14} />
+                <Send size={15} /> {tr("S'inscrire", 'اشتراك', 'Subscribe')}
               </button>
             </form>
           </div>

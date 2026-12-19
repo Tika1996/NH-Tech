@@ -7,8 +7,8 @@ import { ALGERIA_WILAYAS } from '../lib/wilayas';
 import { useCart } from '../lib/CartContext';
 import { useToast } from '../lib/ToastContext';
 import {
-  Cpu, Search, Loader2, Package, Tag, Shield,
-  ShoppingCart, X, CheckCircle, Phone, User, MapPin, MessageSquare, ArrowUpDown
+  Cpu, Search, Loader2, Package, Tag, ShoppingCart,
+  X, CheckCircle, Phone, User, MapPin, MessageSquare, ArrowUpDown, RotateCcw
 } from 'lucide-react';
 
 const PRODUCT_PLACEHOLDER = './assets/placeholder-product.svg';
@@ -29,7 +29,6 @@ export default function VentePiecesPage() {
   const [activeCategory, setActiveCategory] = useState('all');
   const [sortBy, setSortBy] = useState<SortOption>('default');
 
-  // Order & Detail modal
   const [detailPiece, setDetailPiece] = useState<WebsitePiece | null>(null);
   const [orderPiece, setOrderPiece] = useState<WebsitePiece | null>(null);
   const [orderQty, setOrderQty] = useState(1);
@@ -85,6 +84,14 @@ export default function VentePiecesPage() {
     return filtered;
   }, [pieces, searchQuery, activeCategory, sortBy]);
 
+  const hasFilters = searchQuery !== '' || activeCategory !== 'all' || sortBy !== 'default';
+
+  const resetFilters = () => {
+    setSearchQuery('');
+    setActiveCategory('all');
+    setSortBy('default');
+  };
+
   const handleOrder = async () => {
     if (!orderPiece || !orderForm.name.trim() || !orderForm.phone.trim()) return;
     setOrderSubmitting(true);
@@ -122,32 +129,22 @@ export default function VentePiecesPage() {
 
   return (
     <div className="page-enter">
-      {/* HERO */}
-      <div className="page-header">
+      <div className="page-header nh-cyber-pattern">
         <div className="container">
-          <h1><span className="gradient-text">{tr('Pièces Détachées', 'قطع غيار للبيع', 'Spare Parts')}</span></h1>
-          <p>{tr('Composants PC & accessoires disponibles en stock', 'اكتشف مجموعتنا من القطع المتوفرة', 'PC components & accessories available in stock')}</p>
-          <div style={{ display: 'flex', justifyContent: 'center', gap: '20px', marginTop: '24px', flexWrap: 'wrap' }}>
-            <div className="hero-tagline" style={{ margin: 0 }}>
-              <Package size={16} /> {pieces.length} {tr('pièces disponibles', 'قطعة متوفرة', 'parts available')}
-            </div>
-            <div className="hero-tagline" style={{ margin: 0, background: 'var(--bleu-clair)', color: 'var(--bleu)', borderColor: 'rgba(37, 99, 235, 0.2)' }}>
-              <Shield size={16} /> {tr('Produits authentiques', 'منتجات أصلية', 'Genuine parts')}
-            </div>
-          </div>
+          <h1><span className="gradient-text">{tr('Pièces détachées', 'قطع الغيار والعتاد', 'Spare Parts')}</span></h1>
+          <p>{tr('Composants PC et pièces de rechange d\'origine disponibles en stock réel.', 'مكونات حاسوب وقطع غيار أصلية متوفرة فعلياً في المخزون.', 'Genuine PC components and spare parts available in live stock.')}</p>
         </div>
       </div>
 
-      <section className="section">
+      <section className="section" style={{ paddingTop: '36px' }}>
         <div className="container">
-          {/* TOOLBAR */}
           <div className="catalogue-toolbar">
-            <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' }}>
-              <div className="search-input-wrapper" style={{ flex: 1, minWidth: '220px' }}>
-                <Search size={18} className="search-icon" />
+            <div className="toolbar-top-row">
+              <div className="search-input-wrapper">
+                <Search size={17} className="search-icon" />
                 <input
                   type="text"
-                  placeholder={tr('Rechercher une pièce...', 'بحث عن قطعة...', 'Search parts...')}
+                  placeholder={tr('Rechercher par nom, marque ou référence...', 'ابحث بالاسم، الماركة أو المرجع...', 'Search by name, brand, or ref...')}
                   value={searchQuery}
                   onChange={e => setSearchQuery(e.target.value)}
                 />
@@ -156,19 +153,11 @@ export default function VentePiecesPage() {
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                 <ArrowUpDown size={15} color="var(--text-secondary)" />
                 <select
+                  className="nh-select"
                   value={sortBy}
                   onChange={(e) => setSortBy(e.target.value as SortOption)}
                   aria-label={tr('Trier par', 'الترتيب حسب', 'Sort by')}
-                  style={{
-                    padding: '9px 14px',
-                    borderRadius: '12px',
-                    border: '1px solid var(--border-color)',
-                    background: 'var(--bg-card)',
-                    color: 'var(--text-primary)',
-                    fontSize: '0.86rem',
-                    fontWeight: 600,
-                    cursor: 'pointer'
-                  }}
+                  style={{ width: 'auto', minWidth: '170px', height: '44px' }}
                 >
                   <option value="default">{tr('Tri par défaut', 'الترتيب الافتراضي', 'Default sort')}</option>
                   <option value="price_asc">{tr('Prix croissant', 'السعر: من الأقل للأعلى', 'Price: Low to High')}</option>
@@ -178,86 +167,100 @@ export default function VentePiecesPage() {
               </div>
             </div>
 
-            <div className="filter-pills-row">
-              {categories.map(cat => (
-                <button key={cat.key} className={`filter-pill ${activeCategory === cat.key ? 'active' : ''}`} onClick={() => setActiveCategory(cat.key)}>
-                  {cat.label}
-                </button>
+            {categories.length > 2 && (
+              <div className="filter-pills-row">
+                {categories.map(cat => (
+                  <button key={cat.key} type="button" className={`filter-pill ${activeCategory === cat.key ? 'active' : ''}`} onClick={() => setActiveCategory(cat.key)}>
+                    {cat.label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', flexWrap: 'wrap', gap: '10px' }}>
+            <div style={{ fontSize: '0.88rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
+              {filteredPieces.length} {tr('pièce(s) disponible(s)', 'قطعة متوفرة', 'part(s) available')}
+            </div>
+            {hasFilters && (
+              <button type="button" className="btn btn-ghost btn-sm" onClick={resetFilters}>
+                <RotateCcw size={14} /> {tr('Réinitialiser', 'إعادة ضبط', 'Reset filters')}
+              </button>
+            )}
+          </div>
+
+          {loading ? (
+            <div className="product-grid">
+              {[0, 1, 2, 3, 4, 5].map(idx => (
+                <div key={idx} className="product-card" style={{ padding: '14px', gap: '12px' }}>
+                  <div className="nh-skeleton" style={{ aspectRatio: '16 / 10', width: '100%' }} />
+                  <div className="nh-skeleton" style={{ height: '18px', width: '75%' }} />
+                  <div className="nh-skeleton" style={{ height: '14px', width: '55%' }} />
+                  <div className="nh-skeleton" style={{ height: '40px', width: '100%' }} />
+                </div>
               ))}
             </div>
-          </div>
-
-          {/* COUNT */}
-          <div style={{ marginBottom: '24px', fontWeight: 600, color: 'var(--text-secondary)' }}>
-            {filteredPieces.length} {tr('pièce(s) disponible(s)', 'قطعة متوفرة', 'part(s) available')}
-          </div>
-
-          {/* GRID */}
-          {loading ? (
-            <div style={{ padding: '60px 0', textAlign: 'center', color: 'var(--text-secondary)' }}>
-              <Loader2 size={36} style={{ animation: 'spin 1s linear infinite' }} />
-              <p style={{ marginTop: '12px' }}>{tr('Chargement...', 'جاري التحميل...', 'Loading...')}</p>
-            </div>
           ) : filteredPieces.length === 0 ? (
-            <div style={{ padding: '60px 0', textAlign: 'center', color: 'var(--text-secondary)' }}>
-              <Cpu size={48} style={{ opacity: 0.3, marginBottom: '16px' }} />
-              <p>{tr('Aucune pièce disponible pour le moment', 'لا توجد قطع متوفرة حالياً', 'No parts available right now')}</p>
+            <div className="card" style={{ padding: '56px 20px', textAlign: 'center' }}>
+              <Cpu size={44} color="var(--text-tertiary)" style={{ margin: '0 auto 14px' }} />
+              <p style={{ color: 'var(--text-secondary)', margin: '0 0 18px' }}>
+                {hasFilters
+                  ? tr('Aucune pièce ne correspond à vos filtres actuels.', 'لا توجد قطعة تطابق معايير البحث الحالية.', 'No parts match your current filters.')
+                  : tr('Aucune pièce disponible pour le moment.', 'لا توجد قطع متوفرة حالياً.', 'No parts available right now.')}
+              </p>
+              {hasFilters && (
+                <button type="button" className="btn btn-primary btn-sm" onClick={resetFilters}>
+                  <RotateCcw size={14} /> {tr('Réinitialiser les filtres', 'إعادة ضبط الفلاتر', 'Reset filters')}
+                </button>
+              )}
             </div>
           ) : (
-            <div className="formations-grid">
+            <div className="product-grid">
               {filteredPieces.map(piece => {
                 const imgSrc = formatImageUrl(piece.image) || PRODUCT_PLACEHOLDER;
                 return (
-                  <div className="formation-card" key={piece.id}>
-                    <Link to={`/piece/${piece.id}`} style={{ textDecoration: 'none', color: 'inherit' }}>
-                      <div className="formation-card-image">
-                        <img
-                          src={imgSrc}
-                          alt={piece.name}
-                          onError={(e) => { e.currentTarget.src = PRODUCT_PLACEHOLDER; }}
-                        />
-                        {piece.brand && <span className="formation-badge-populaire">{piece.brand}</span>}
-                      </div>
+                  <article className="product-card" key={piece.id}>
+                    <Link to={`/piece/${piece.id}`} className="product-card-media">
+                      <img
+                        src={imgSrc}
+                        alt={piece.name}
+                        loading="lazy"
+                        decoding="async"
+                        onError={(e) => { e.currentTarget.src = PRODUCT_PLACEHOLDER; }}
+                      />
+                      {piece.brand && <span className="product-badge">{piece.brand}</span>}
                     </Link>
 
-                    <div className="formation-card-body">
-                      <Link to={`/piece/${piece.id}`} style={{ textDecoration: 'none', color: 'inherit' }}>
-                        <div className="formation-meta">
-                          <span><Tag size={13} /> {piece.categoryLabel || piece.category}</span>
-                          {piece.ref && (
-                            <>
-                              <span>•</span>
-                              <span>{tr('Réf:', 'المرجع:', 'Ref:')} {piece.ref}</span>
-                            </>
-                          )}
-                        </div>
+                    <div className="product-card-body">
+                      <div className="product-meta">
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                          <Tag size={12} /> {piece.categoryLabel || piece.category}
+                        </span>
+                        {piece.ref && <span>{tr('Réf:', 'المرجع:', 'Ref:')} {piece.ref}</span>}
+                      </div>
 
-                        <h3>{piece.name}</h3>
-
-                        {piece.specsShort && (
-                          <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', lineHeight: 1.6, marginBottom: '16px' }}>
-                            {piece.specsShort}
-                          </p>
-                        )}
+                      <Link to={`/piece/${piece.id}`} style={{ textDecoration: 'none' }}>
+                        <h3 className="product-card-title">{piece.name}</h3>
                       </Link>
 
-                      <div className="formation-footer">
-                        <div className="formation-footer-price-row">
-                          <span className="formation-price-label">{tr('Prix :', 'السعر:', 'Price:')}</span>
-                          <span className="formation-price">{piece.price?.toLocaleString()} DZD</span>
+                      {piece.specsShort && (
+                        <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--text-secondary)', lineHeight: 1.5, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
+                          {piece.specsShort}
+                        </p>
+                      )}
+
+                      <div className="product-card-footer">
+                        <div className="product-price-row">
+                          <span className="product-price">{piece.price?.toLocaleString()} DZD</span>
+                          <span className={piece.stock > 3 ? 'product-stock-ok' : 'product-stock-low'}>
+                            {piece.stock > 3 ? tr('En stock', 'متوفر', 'In stock') : tr(`${piece.stock} restant`, `${piece.stock} فقط`, `${piece.stock} left`)}
+                          </span>
                         </div>
 
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.8rem', color: piece.stock > 3 ? '#10b981' : '#f59e0b', marginBottom: '10px' }}>
-                          <CheckCircle size={13} />
-                          {piece.stock > 3
-                            ? tr('En stock', 'متوفر في المخزون', 'In stock')
-                            : tr(`Plus que ${piece.stock} en stock`, `${piece.stock} فقط متبقي`, `Only ${piece.stock} left`)}
-                        </div>
-
-                        <div className="formation-actions-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                        <div className="product-actions">
                           <button
+                            type="button"
                             className="btn btn-secondary btn-sm"
-                            style={{ width: '100%', justifyContent: 'center' }}
                             onClick={(e) => addToCart({
                               id: piece.id,
                               name: piece.name,
@@ -268,12 +271,12 @@ export default function VentePiecesPage() {
                               type: 'piece'
                             }, e)}
                           >
-                            <ShoppingCart size={14} /> {tr('+ Panier', 'السلة', '+ Cart')}
+                            <ShoppingCart size={14} /> {tr('Panier', 'السلة', 'Cart')}
                           </button>
 
                           <button
+                            type="button"
                             className="btn btn-primary btn-sm"
-                            style={{ width: '100%', justifyContent: 'center' }}
                             onClick={() => setOrderPiece(piece)}
                           >
                             {tr('Commander', 'طلب الآن', 'Order')}
@@ -281,7 +284,7 @@ export default function VentePiecesPage() {
                         </div>
                       </div>
                     </div>
-                  </div>
+                  </article>
                 );
               })}
             </div>
@@ -291,23 +294,19 @@ export default function VentePiecesPage() {
 
       {/* QUICK DETAIL MODAL */}
       {detailPiece && (
-        <div className="modal-backdrop-web" onClick={() => setDetailPiece(null)} style={{ zIndex: 9999 }}>
-          <div className="modal-content-web" onClick={e => e.stopPropagation()} style={{ maxWidth: '600px', padding: '24px' }}>
-            <button className="modal-close-btn" onClick={() => setDetailPiece(null)} aria-label={tr('Fermer', 'إغلاق', 'Close')} style={{ background: 'var(--bg-tertiary)', borderRadius: '50%', width: '32px', height: '32px', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-primary)', border: '1px solid var(--border-color)' }}>
+        <div className="modal-backdrop-web" onClick={() => setDetailPiece(null)}>
+          <div className="modal-content-web" onClick={e => e.stopPropagation()} style={{ maxWidth: '600px' }}>
+            <button type="button" className="modal-close-btn" onClick={() => setDetailPiece(null)} aria-label={tr('Fermer', 'إغلاق', 'Close')}>
               <X size={18} />
             </button>
 
             <div style={{ textAlign: 'center', marginBottom: '16px' }}>
-              <span style={{ fontSize: '0.78rem', background: 'var(--bg-accent-dynamic)', color: 'var(--color-accent-dynamic)', padding: '4px 12px', borderRadius: '12px', fontWeight: 800 }}>
-                {detailPiece.categoryLabel || detailPiece.category}
-              </span>
-              <h2 style={{ fontSize: '1.4rem', fontWeight: 900, margin: '8px 0 4px' }}>
-                {detailPiece.name}
-              </h2>
-              {detailPiece.brand && <div style={{ fontSize: '0.9rem', color: 'var(--text-secondary)', fontWeight: 700 }}>{tr('Marque :', 'الماركة:', 'Brand:')} {detailPiece.brand}</div>}
+              <span className="nh-spec-badge" style={{ marginBottom: '8px' }}>{detailPiece.categoryLabel || detailPiece.category}</span>
+              <h2 style={{ fontSize: '1.35rem', marginBottom: '4px' }}>{detailPiece.name}</h2>
+              {detailPiece.brand && <div style={{ fontSize: '0.88rem', color: 'var(--text-secondary)', fontWeight: 700 }}>{detailPiece.brand}</div>}
             </div>
 
-            <div style={{ width: '100%', height: '220px', borderRadius: '16px', overflow: 'hidden', background: 'var(--bg-tertiary)', marginBottom: '18px', border: '1px solid var(--border-color)' }}>
+            <div style={{ width: '100%', aspectRatio: '16 / 9', borderRadius: '12px', overflow: 'hidden', background: 'var(--bg-tertiary)', marginBottom: '16px', border: '1px solid var(--border-color)' }}>
               <img
                 src={formatImageUrl(detailPiece.image) || PRODUCT_PLACEHOLDER}
                 alt={detailPiece.name}
@@ -316,101 +315,91 @@ export default function VentePiecesPage() {
               />
             </div>
 
-            <div style={{ padding: '14px 20px', borderRadius: '14px', background: 'rgba(16, 185, 129, 0.1)', border: '1px solid rgba(16, 185, 129, 0.25)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '18px' }}>
-              <div>
-                <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>{tr('Disponibilité :', 'حالة المخزون:', 'Availability:')}</div>
-                <div style={{ fontSize: '0.88rem', fontWeight: 800, color: '#10B981', marginTop: '2px' }}>
-                  {tr(`En Stock (${detailPiece.stock} unités)`, `متوفر (${detailPiece.stock} قطعة)`, `In Stock (${detailPiece.stock} units)`)}
-                </div>
-              </div>
-              <span style={{ fontSize: '1.4rem', fontWeight: 900, color: '#10B981' }}>{detailPiece.price?.toLocaleString()} DZD</span>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '14px 16px', borderRadius: '12px', background: 'var(--primary-soft)', border: '1px solid var(--border-strong)', marginBottom: '16px' }}>
+              <span style={{ fontSize: '0.86rem', color: 'var(--status-success)', fontWeight: 700 }}>
+                {tr(`En stock (${detailPiece.stock})`, `متوفر (${detailPiece.stock})`, `In stock (${detailPiece.stock})`)}
+              </span>
+              <span className="product-price" style={{ fontSize: '1.35rem' }}>{detailPiece.price?.toLocaleString()} DZD</span>
             </div>
 
-            <div style={{ background: 'var(--bg-tertiary)', padding: '16px', borderRadius: '16px', border: '1px solid var(--border-color)', marginBottom: '20px' }}>
-              <div style={{ fontSize: '0.85rem', fontWeight: 800, color: 'var(--text-primary)', marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <Cpu size={16} color="var(--color-accent-dynamic)" />
-                <span>{tr('Détails & Spécifications :', 'المواصفات والتفاصيل:', 'Details & Specifications:')}</span>
+            {(detailPiece.ref || detailPiece.specsShort) && (
+              <div style={{ background: 'var(--bg-tertiary)', padding: '14px 16px', borderRadius: '12px', border: '1px solid var(--border-color)', marginBottom: '18px' }}>
+                {detailPiece.ref && <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginBottom: '6px' }}>{tr('Référence :', 'المرجع:', 'Ref:')} <strong>{detailPiece.ref}</strong></div>}
+                {detailPiece.specsShort && <p style={{ fontSize: '0.88rem', color: 'var(--text-primary)', margin: 0, lineHeight: 1.6 }}>{detailPiece.specsShort}</p>}
               </div>
-              {detailPiece.ref && <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginBottom: '6px' }}>{tr('Référence officielle :', 'المرجع الرسمي:', 'Official reference:')} <strong>{detailPiece.ref}</strong></div>}
-              {detailPiece.specsShort && <p style={{ fontSize: '0.88rem', color: 'var(--text-primary)', margin: 0, lineHeight: 1.6 }}>{detailPiece.specsShort}</p>}
-            </div>
+            )}
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
               <button
+                type="button"
                 className="btn btn-secondary"
-                style={{ justifyContent: 'center', height: '44px', borderRadius: '12px', fontWeight: 800 }}
-                onClick={(e) => {
-                  addToCart({
-                    id: detailPiece.id,
-                    name: detailPiece.name,
-                    price: detailPiece.price,
-                    image: formatImageUrl(detailPiece.image) || PRODUCT_PLACEHOLDER,
-                    maxStock: detailPiece.stock,
-                    specs: [detailPiece.brand, detailPiece.ref].filter(Boolean).join(' • '),
-                    type: 'piece'
-                  }, e);
-                }}
+                onClick={(e) => addToCart({
+                  id: detailPiece.id,
+                  name: detailPiece.name,
+                  price: detailPiece.price,
+                  image: formatImageUrl(detailPiece.image) || PRODUCT_PLACEHOLDER,
+                  maxStock: detailPiece.stock,
+                  specs: [detailPiece.brand, detailPiece.ref].filter(Boolean).join(' • '),
+                  type: 'piece'
+                }, e)}
               >
-                <ShoppingCart size={16} /> {tr('Ajouter au Panier', 'إضافة للسلة', 'Add to Cart')}
+                <ShoppingCart size={16} /> {tr('Ajouter au panier', 'إضافة للسلة', 'Add to cart')}
               </button>
-
               <button
+                type="button"
                 className="btn btn-primary"
-                style={{ justifyContent: 'center', height: '44px', borderRadius: '12px', fontWeight: 800 }}
                 onClick={() => {
                   setOrderPiece(detailPiece);
                   setDetailPiece(null);
                 }}
               >
-                {tr('Commander Maintenant', 'طلب الآن', 'Order Now')}
+                {tr('Commander', 'طلب الآن', 'Order now')}
               </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* ORDER MODAL — protected against accidental backdrop click close */}
+      {/* ORDER MODAL */}
       {orderPiece && (
         <div className="modal-backdrop-web">
-          <div className="modal-content-web" onClick={e => e.stopPropagation()}>
-            <button className="modal-close-btn" onClick={closeOrderModal} aria-label={tr('Fermer', 'إغلاق', 'Close')}><X size={20} /></button>
+          <div className="modal-content-web" onClick={e => e.stopPropagation()} style={{ maxWidth: '480px' }}>
+            <button type="button" className="modal-close-btn" onClick={closeOrderModal} aria-label={tr('Fermer', 'إغلاق', 'Close')}><X size={18} /></button>
 
             {orderSuccess ? (
-              <div style={{ textAlign: 'center', padding: '30px 0' }}>
-                <CheckCircle size={56} color="#10b981" />
-                <h3 style={{ marginTop: '16px', fontSize: '1.3rem' }}>{tr('Commande envoyée !', 'تم إرسال طلبك!', 'Order submitted!')}</h3>
-                <p style={{ color: 'var(--text-secondary)', margin: '10px 0' }}>{tr('N° de commande :', 'رقم الطلب:', 'Order ID:')} <strong>{orderSuccess}</strong></p>
-                <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem' }}>{tr('Nous vous contacterons très bientôt', 'سيتم الاتصال بك قريباً', 'We will contact you shortly')}</p>
-                <button className="btn btn-primary" style={{ marginTop: '20px' }} onClick={closeOrderModal}>
-                  {tr('Fermer', 'إغلاق', 'Close')}
-                </button>
+              <div style={{ textAlign: 'center', padding: '24px 0' }}>
+                <CheckCircle size={52} color="#22C55E" style={{ margin: '0 auto 14px' }} />
+                <h3 style={{ fontSize: '1.3rem', marginBottom: '8px' }}>{tr('Commande envoyée !', 'تم إرسال طلبك!', 'Order submitted!')}</h3>
+                <p style={{ color: 'var(--text-secondary)', margin: '0 0 8px' }}>{tr('N° de commande :', 'رقم الطلب:', 'Order ID:')} <strong>{orderSuccess}</strong></p>
+                <p style={{ color: 'var(--text-secondary)', fontSize: '0.88rem', margin: '0 0 20px' }}>{tr('Nous vous contacterons très bientôt.', 'سيتم الاتصال بك قريباً.', 'We will contact you shortly.')}</p>
+                <button type="button" className="btn btn-primary" onClick={closeOrderModal}>{tr('Fermer', 'إغلاق', 'Close')}</button>
               </div>
             ) : (
               <>
                 <h3 style={{ marginBottom: '6px' }}>{tr('Commander', 'طلب شراء', 'Place Order')}</h3>
-                <p style={{ color: 'var(--text-secondary)', marginBottom: '20px', fontSize: '0.9rem' }}>
-                  {orderPiece.name} — <strong>{orderPiece.price?.toLocaleString()} DZD</strong>
+                <p style={{ color: 'var(--text-secondary)', margin: '0 0 20px', fontSize: '0.9rem' }}>
+                  {orderPiece.name} — <strong style={{ color: 'var(--accent-text)' }}>{orderPiece.price?.toLocaleString()} DZD</strong>
                 </p>
 
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
                   <div className="modal-field">
                     <label><Package size={14} /> {tr('Quantité', 'الكمية', 'Quantity')}</label>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                      <button className="btn btn-secondary btn-sm" onClick={() => setOrderQty(q => Math.max(1, q - 1))} style={{ width: '36px', justifyContent: 'center' }}>-</button>
-                      <span style={{ fontWeight: 700, fontSize: '1.1rem', minWidth: '30px', textAlign: 'center' }}>{orderQty}</span>
-                      <button className="btn btn-secondary btn-sm" onClick={() => setOrderQty(q => Math.min(orderPiece.stock, q + 1))} style={{ width: '36px', justifyContent: 'center' }}>+</button>
-                      <span style={{ color: 'var(--text-secondary)', fontSize: '0.85rem' }}>
-                        = <strong>{(orderQty * orderPiece.price).toLocaleString()} DZD</strong>
+                      <button type="button" className="btn btn-secondary btn-sm" onClick={() => setOrderQty(q => Math.max(1, q - 1))}>-</button>
+                      <span style={{ fontWeight: 800, fontSize: '1.05rem', minWidth: '28px', textAlign: 'center' }}>{orderQty}</span>
+                      <button type="button" className="btn btn-secondary btn-sm" onClick={() => setOrderQty(q => Math.min(orderPiece.stock, q + 1))}>+</button>
+                      <span style={{ color: 'var(--text-secondary)', fontSize: '0.86rem' }}>
+                        = <strong style={{ color: 'var(--accent-text)' }}>{(orderQty * orderPiece.price).toLocaleString()} DZD</strong>
                       </span>
                     </div>
                   </div>
                   <div className="modal-field">
                     <label><User size={14} /> {tr('Nom complet *', 'الاسم الكامل *', 'Full name *')}</label>
-                    <input type="text" value={orderForm.name} onChange={e => setOrderForm(p => ({ ...p, name: e.target.value }))} placeholder={tr('Karim Benali', 'محمد أحمد', 'Karim Benali')} />
+                    <input type="text" value={orderForm.name} onChange={e => setOrderForm(p => ({ ...p, name: e.target.value }))} placeholder={tr('Votre nom et prénom', 'الاسم واللقب', 'Your full name')} />
                   </div>
                   <div className="modal-field">
                     <label><Phone size={14} /> {tr('Téléphone *', 'رقم الهاتف *', 'Phone number *')}</label>
-                    <input type="tel" value={orderForm.phone} onChange={e => setOrderForm(p => ({ ...p, phone: e.target.value }))} placeholder="0550 00 00 00" />
+                    <input type="tel" value={orderForm.phone} onChange={e => setOrderForm(p => ({ ...p, phone: e.target.value }))} placeholder="05XX XX XX XX" />
                   </div>
                   <div className="modal-field">
                     <label><MapPin size={14} /> {tr('Wilaya *', 'الولاية *', 'Wilaya *')}</label>
@@ -424,21 +413,20 @@ export default function VentePiecesPage() {
                   </div>
                   <div className="modal-field">
                     <label><MessageSquare size={14} /> {tr('Notes', 'ملاحظات', 'Notes')}</label>
-                    <textarea value={orderForm.notes} onChange={e => setOrderForm(p => ({ ...p, notes: e.target.value }))} rows={2} placeholder={tr('Remarques...', 'ملاحظات إضافية...', 'Additional notes...')} />
+                    <textarea value={orderForm.notes} onChange={e => setOrderForm(p => ({ ...p, notes: e.target.value }))} rows={2} placeholder={tr('Instructions pour la livraison...', 'ملاحظات إضافية...', 'Delivery instructions...')} />
                   </div>
                 </div>
 
                 <div style={{ display: 'flex', gap: '10px', marginTop: '20px' }}>
-                  <button className="btn btn-secondary" style={{ flex: 1 }} onClick={closeOrderModal}>
-                    {tr('Annuler', 'إلغاء', 'Cancel')}
-                  </button>
+                  <button type="button" className="btn btn-secondary" style={{ flex: 1 }} onClick={closeOrderModal}>{tr('Annuler', 'إلغاء', 'Cancel')}</button>
                   <button
+                    type="button"
                     className="btn btn-primary"
                     style={{ flex: 1 }}
                     onClick={handleOrder}
                     disabled={orderSubmitting || !orderForm.name.trim() || !orderForm.phone.trim()}
                   >
-                    {orderSubmitting ? <Loader2 size={16} style={{ animation: 'spin 1s linear infinite' }} /> : <ShoppingCart size={16} />}
+                    {orderSubmitting ? <Loader2 size={16} className="spin-icon" /> : <ShoppingCart size={16} />}
                     {tr('Confirmer', 'تأكيد الطلب', 'Confirm')}
                   </button>
                 </div>
@@ -447,35 +435,6 @@ export default function VentePiecesPage() {
           </div>
         </div>
       )}
-
-      <style>{`
-        .modal-backdrop-web {
-          position: fixed; inset: 0; z-index: 9999;
-          background: rgba(0,0,0,0.5); backdrop-filter: blur(6px);
-          display: flex; align-items: center; justify-content: center;
-          padding: 20px; animation: fadeIn 0.2s ease;
-        }
-        .modal-content-web {
-          background: var(--bg-card, #fff); border-radius: 20px;
-          padding: 32px; max-width: 480px; width: 100%;
-          box-shadow: 0 20px 60px rgba(0,0,0,0.2); position: relative;
-          max-height: 90vh; overflow-y: auto;
-        }
-        .modal-close-btn {
-          position: absolute; top: 16px; right: 16px;
-          background: none; border: none; cursor: pointer;
-          color: var(--text-secondary); padding: 4px;
-        }
-        .modal-field { display: flex; flex-direction: column; gap: 5px; }
-        .modal-field label { font-size: 0.82rem; font-weight: 600; color: var(--text-secondary); display: flex; align-items: center; gap: 6px; }
-        .modal-field input, .modal-field select, .modal-field textarea {
-          padding: 10px 14px; border-radius: 10px; font-size: 0.9rem;
-          border: 1.5px solid var(--border-input, #cbd5e1); background: var(--bg-tertiary, #f8fafc); color: var(--text-primary);
-          transition: border-color 0.2s;
-        }
-        .modal-field input:focus, .modal-field select:focus, .modal-field textarea:focus { border-color: var(--bleu); outline: none; }
-        @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
-      `}</style>
     </div>
   );
 }

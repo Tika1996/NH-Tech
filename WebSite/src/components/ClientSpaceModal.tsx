@@ -25,7 +25,7 @@ export function ClientSpaceModal({ isOpen, onClose, initialCode, initialPhone, i
   const [deliveryResult, setDeliveryResult] = useState<TrackingDeliveryResult | null>(null);
   const [repairResult, setRepairResult] = useState<TrackingRepairResult | null>(null);
 
-  // Sync initialTab and reset stale alerts/results on modal open
+  // Sync initialTab, Escape key close, and reset stale alerts/results on modal open
   useEffect(() => {
     if (!isOpen) return;
     if (initialTab) {
@@ -36,7 +36,12 @@ export function ClientSpaceModal({ isOpen, onClose, initialCode, initialPhone, i
       setDeliveryResult(null);
       setRepairResult(null);
     }
-  }, [isOpen, initialTab, initialCode]);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, initialTab, initialCode, onClose]);
 
   // Auto-search immediately when initialCode (and optionally initialPhone) are provided via QR code / URL link
   useEffect(() => {
