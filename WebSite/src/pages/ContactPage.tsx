@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useState, type CSSProperties } from 'react';
 import { useLanguage } from '../lib/i18n';
 import { useToast } from '../lib/ToastContext';
+import { useScrollReveal, handleSpotlightMove } from '../lib/useScrollEffects';
 import {
   MapPin, Phone, Mail, Clock, ArrowRight, Loader2,
   CheckCircle2, MessageSquare, ShieldCheck, Send, Navigation, Wrench, Briefcase
@@ -15,6 +16,7 @@ export default function ContactPage() {
   const tr = (fr: string, ar: string, en: string) => (isAr ? ar : isEn ? en : fr);
   const { showToast } = useToast();
   const isOpenNow = isWorkshopOpenNow();
+  useScrollReveal();
 
   const [submitting, setSubmitting] = useState(false);
   const [success, setSuccess] = useState(false);
@@ -108,7 +110,13 @@ export default function ContactPage() {
               {phoneLines.map((line, i) => {
                 const Icon = line.icon;
                 return (
-                  <div key={i} className="card" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                  <div
+                    key={i}
+                    className="card nh-spotlight nh-reveal-card"
+                    data-reveal
+                    onPointerMove={handleSpotlightMove}
+                    style={{ '--stagger-i': i, display: 'flex', flexDirection: 'column', gap: '12px' } as CSSProperties}
+                  >
                     <div style={{ display: 'flex', alignItems: 'flex-start', gap: '14px' }}>
                       <div className="hero-dock-icon" style={{ color: line.color }}>
                         <Icon size={18} />
@@ -135,7 +143,7 @@ export default function ContactPage() {
 
               {/* Info Row: Email & Hours */}
               <div className="grid-2" style={{ gap: '12px' }}>
-                <div className="card" style={{ padding: '18px' }}>
+                <div className="card nh-spotlight nh-reveal-card" data-reveal onPointerMove={handleSpotlightMove} style={{ padding: '18px' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px', color: 'var(--accent-text)', fontWeight: 700, fontSize: '0.84rem' }}>
                     <Mail size={15} /> {tr('Email', 'البريد الإلكتروني', 'Email')}
                   </div>
@@ -143,7 +151,7 @@ export default function ContactPage() {
                     {CONTACT_INFO.email}
                   </a>
                 </div>
-                <div className="card" style={{ padding: '18px' }}>
+                <div className="card nh-spotlight nh-reveal-card" data-reveal onPointerMove={handleSpotlightMove} style={{ '--stagger-i': 1, padding: '18px' } as CSSProperties}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px', color: 'var(--accent-text)', fontWeight: 700, fontSize: '0.84rem' }}>
                     <Clock size={15} /> {tr('Horaires', 'الأوقات', 'Hours')}
                   </div>
@@ -154,7 +162,7 @@ export default function ContactPage() {
               </div>
 
               {/* Social Follow Strip */}
-              <div className="card" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap', padding: '18px 20px' }}>
+              <div className="card nh-spotlight nh-reveal-card" data-reveal onPointerMove={handleSpotlightMove} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap', padding: '18px 20px' }}>
                 <span style={{ fontSize: '0.88rem', fontWeight: 700 }}>
                   {tr('Suivez NH TECH', 'تابع NH TECH', 'Follow NH TECH')}
                 </span>
@@ -169,7 +177,7 @@ export default function ContactPage() {
               </div>
 
               {/* Map Card */}
-              <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              <div className="card nh-spotlight nh-reveal-card" data-reveal onPointerMove={handleSpotlightMove} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                   <MapPin size={18} color="var(--accent-text)" />
                   <span style={{ fontWeight: 700, fontSize: '0.94rem' }}>{CONTACT_INFO.address[lang] || CONTACT_INFO.address.fr}</span>
@@ -193,7 +201,7 @@ export default function ContactPage() {
             </div>
 
             {/* Right Column: Contact / Quote Form */}
-            <div className="card detail-sticky" style={{ padding: '28px', borderColor: 'var(--border-strong)' }}>
+            <div className="card detail-sticky nh-spotlight nh-reveal" data-reveal onPointerMove={handleSpotlightMove} style={{ padding: '28px', borderColor: 'var(--border-strong)' }}>
               {success ? (
                 <div style={{ textAlign: 'center', padding: '44px 16px' }}>
                   <CheckCircle2 size={54} color="#22C55E" style={{ margin: '0 auto 16px' }} />

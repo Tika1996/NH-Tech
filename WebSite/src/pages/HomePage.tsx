@@ -1,4 +1,4 @@
-import { useEffect, useState, useMemo } from 'react';
+import { useEffect, useState, useMemo, useRef, type CSSProperties, type PointerEvent } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useLanguage } from '../lib/i18n';
 import { useToast } from '../lib/ToastContext';
@@ -6,7 +6,9 @@ import { getPublishedLaptops, getPublishedPieces, subscribeNewsletter, type Webs
 import { formatImageUrl } from '../lib/imageUtils';
 import { useCart } from '../lib/CartContext';
 import { ClientSpaceModal } from '../components/ClientSpaceModal';
+import ScrollShowcase from '../components/ScrollShowcase';
 import { CONTACT_INFO, isWorkshopOpenNow } from '../lib/contact';
+import { useScrollReveal, handleSpotlightMove, useCountUp, prefersReducedMotion } from '../lib/useScrollEffects';
 import {
   Laptop, Cpu, Wrench, ShieldCheck, ShoppingCart, ArrowRight,
   Truck, Search, Award, Mail, Send, Plus, Minus, MessageCircle, MapPin
@@ -40,6 +42,65 @@ export default function HomePage() {
   const [trackingOpen, setTrackingOpen] = useState(false);
   const [prefilledTrackingCode, setPrefilledTrackingCode] = useState('');
   const [prefilledTrackingPhone, setPrefilledTrackingPhone] = useState('');
+
+  // Stats strip count-up trigger
+  const statsRef = useRef<HTMLDivElement>(null);
+  const [statsVisible, setStatsVisible] = useState(false);
+  const pcsCount = useCountUp(1500, statsVisible, 1000);
+  const wilayasCount = useCountUp(58, statsVisible, 850);
+  const satisfactionCount = useCountUp(98, statsVisible, 950);
+
+  // Hero interactive refs (zero React re-renders on pointer move)
+  const heroRef = useRef<HTMLElement>(null);
+  const heroStageRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const el = statsRef.current;
+    if (!el) return;
+    if (prefersReducedMotion()) {
+      setStatsVisible(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting) {
+          setStatsVisible(true);
+          observer.disconnect();
+        }
+      },
+      { threshold: 0.25 }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  const handleHeroPointerMove = (e: PointerEvent<HTMLElement>) => {
+    if (e.pointerType !== 'mouse' || prefersReducedMotion()) return;
+    const heroEl = heroRef.current;
+    if (heroEl) {
+      const rect = heroEl.getBoundingClientRect();
+      heroEl.style.setProperty('--hero-mx', `${(e.clientX - rect.left).toFixed(1)}px`);
+      heroEl.style.setProperty('--hero-my', `${(e.clientY - rect.top).toFixed(1)}px`);
+    }
+  };
+
+  const handleStagePointerMove = (e: PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType !== 'mouse' || prefersReducedMotion()) return;
+    const frame = heroStageRef.current?.querySelector<HTMLElement>('.hero-visual-frame');
+    if (!frame) return;
+    const rect = frame.getBoundingClientRect();
+    const px = (e.clientX - rect.left) / rect.width - 0.5;
+    const py = (e.clientY - rect.top) / rect.height - 0.5;
+    frame.style.setProperty('--tilt-y', `${(px * 7).toFixed(2)}deg`);
+    frame.style.setProperty('--tilt-x', `${(-py * 7).toFixed(2)}deg`);
+  };
+
+  const handleStagePointerLeave = () => {
+    const frame = heroStageRef.current?.querySelector<HTMLElement>('.hero-visual-frame');
+    if (!frame) return;
+    frame.style.setProperty('--tilt-y', '0deg');
+    frame.style.setProperty('--tilt-x', '0deg');
+  };
 
   useEffect(() => {
     const detectTrackingFromUrl = () => {
@@ -118,49 +179,25 @@ export default function HomePage() {
     setTrackingOpen(true);
   };
 
-  const pillars = [
-    {
-      num: '01',
-      title: tr('BUILD', 'تجميع', 'BUILD'),
-      subtitle: tr('Laptops & PC Sur-Mesure', 'لابتوبات وحواسيب حسب الطلب', 'Laptops & Custom PCs'),
-      desc: tr(
-        'Sélection rigoureuse de laptops professionnels, gaming et workstations assemblés et testés en atelier.',
-        'مجموعة مختارة من اللابتوبات الاحترافية وحواسيب الألعاب المجمعة والمختبرة في الورشة.',
-        'Curated selection of business, gaming, and workstation machines assembled and stress-tested in our workshop.'
-      ),
-      cta: tr('Voir les Laptops', 'تصفح اللابتوبات', 'Explore Laptops'),
-      to: '/vente-laptops',
-      icon: Laptop,
-      featured: true,
-    },
-    {
-      num: '02',
-      title: tr('REPAIR', 'تصليح', 'REPAIR'),
-      subtitle: tr('Atelier SAV & Diagnostics', 'ورشة الصيانة والتشخيص', 'Workshop Repair & Diagnostics'),
-      desc: tr(
-        'Prise en charge express à Cité Bousehaki avec suivi en ligne par QR code sur votre bon de réception.',
-        'تكفل سريع في حي بوسحاقي مع متابعة فورية عبر رمز QR الموجود على وصل الاستلام.',
-        'Express check-in at Cité Bousehaki with live QR code status tracking from your repair slip.'
-      ),
-      cta: tr('Contacter l\'Atelier', 'تواصل مع الورشة', 'Contact Workshop'),
-      to: '/contact',
-      icon: Wrench,
-      featured: false,
-    },
-    {
-      num: '03',
-      title: tr('UPGRADE', 'تطوير', 'UPGRADE'),
-      subtitle: tr('Pièces & Composants d\'Origine', 'قطع غيار ومكونات أصلية', 'Genuine Parts & Components'),
-      desc: tr(
-        'SSD NVMe, mémoire RAM, cartes graphiques et pièces détachées certifiées compatibles pour booster vos performances.',
-        'أقراص SSD، ذاكرة RAM، كروت شاشة وقطع غيار أصلية متوافقة لرفع أداء جهازك.',
-        'NVMe SSDs, RAM kits, GPUs, and certified spare parts to maximize your system performance.'
-      ),
-      cta: tr('Voir les Pièces', 'تصفح القطع', 'Explore Parts'),
-      to: '/vente-pieces',
-      icon: Cpu,
-      featured: false,
-    },
+  useScrollReveal([catalogTab, catalogItems.length]);
+
+  const kineticRowA = [
+    tr('BUILD', 'تجميع', 'BUILD'),
+    tr('REPAIR', 'تصليح', 'REPAIR'),
+    tr('UPGRADE', 'تطوير', 'UPGRADE'),
+    'NH TECH',
+    tr('BAB EZZOUAR', 'باب الزوار', 'BAB EZZOUAR'),
+    tr('58 WILAYAS', '58 ولاية', '58 WILAYAS'),
+    tr('GARANTIE ATELIER', 'ضمان الورشة', 'WORKSHOP WARRANTY'),
+  ];
+
+  const kineticRowB = [
+    tr('STRESS-TEST 24H', 'اختبار استقرار 24 ساعة', '24H STRESS-TEST'),
+    tr('SUIVI QR EN DIRECT', 'تتبع QR مباشر', 'LIVE QR TRACKING'),
+    tr("PIÈCES D'ORIGINE", 'قطع أصلية', 'GENUINE PARTS'),
+    'RTX / CORE ULTRA',
+    tr('NVMe GEN4', 'NVMe GEN4', 'NVMe GEN4'),
+    tr('SAV EXPRESS', 'صيانة سريعة', 'EXPRESS REPAIR'),
   ];
 
   const steps = [
@@ -228,8 +265,13 @@ export default function HomePage() {
 
   return (
     <div className="page-enter">
-      {/* ===== ASYMMETRIC 60/40 HARDWARE HERO ===== */}
-      <section className="hero nh-cyber-pattern">
+      {/* ===== ASYMMETRIC 60/40 HARDWARE HERO WITH INTERACTIVE SPOTLIGHT & PARALLAX ===== */}
+      <section
+        ref={heroRef}
+        className="hero nh-cyber-pattern"
+        onPointerMove={handleHeroPointerMove}
+      >
+        <div className="hero-spotlight-layer" aria-hidden="true" />
         <div className="container">
           <div className="hero-grid">
             <div>
@@ -276,34 +318,52 @@ export default function HomePage() {
             </div>
 
             <div>
-              <div className="hero-visual-frame">
-                <img
-                  src="https://images.unsplash.com/photo-1587202372775-e229f172b9d7?auto=format&fit=crop&w=900&q=82"
-                  alt="NH TECH Atelier Hardware"
-                  width={800}
-                  height={500}
-                  fetchPriority="high"
-                  decoding="async"
-                  onError={(e) => { e.currentTarget.src = PRODUCT_PLACEHOLDER; }}
-                />
-                <div className="hero-visual-overlay">
-                  <div className="hero-status-pill">
-                    <span className="status-dot" style={{ background: openNow ? '#22C55E' : '#EF4444' }} />
-                    <span>
-                      {openNow
-                        ? tr('Atelier ouvert · 9h–19h', 'الورشة مفتوحة · 9:00–19:00', 'Workshop open · 9AM–7PM')
-                        : tr('Atelier fermé · Sam–Jeu 9h–19h', 'الورشة مغلقة · السبت–الخميس 9:00–19:00', 'Workshop closed · Sat–Thu 9AM–7PM')}
-                    </span>
-                  </div>
-                  <div>
-                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', color: '#00F0FF', fontSize: '0.78rem', fontWeight: 700, marginBottom: '4px' }}>
-                      <MapPin size={14} />
-                      <span>{CONTACT_INFO.address[lang] || CONTACT_INFO.address.fr}</span>
+              <div
+                ref={heroStageRef}
+                className="hero-stage"
+                onPointerMove={handleStagePointerMove}
+                onPointerLeave={handleStagePointerLeave}
+              >
+                <div className="hero-float-chip hero-float-chip--top" aria-hidden="true">
+                  <span className="status-dot" style={{ background: '#00F0FF', boxShadow: '0 0 8px #00F0FF' }} />
+                  <span>{tr('BUILD • REPAIR • UPGRADE', 'تجميع • تصليح • تطوير', 'BUILD • REPAIR • UPGRADE')}</span>
+                </div>
+
+                <div className="hero-visual-frame">
+                  <img
+                    src="https://images.unsplash.com/photo-1587202372775-e229f172b9d7?auto=format&fit=crop&w=900&q=82"
+                    alt="NH TECH Atelier Hardware"
+                    width={800}
+                    height={500}
+                    fetchPriority="high"
+                    decoding="async"
+                    onError={(e) => { e.currentTarget.src = PRODUCT_PLACEHOLDER; }}
+                  />
+                  <div className="hero-hud-corners" aria-hidden="true" />
+                  <div className="hero-visual-overlay">
+                    <div className="hero-status-pill">
+                      <span className="status-dot" style={{ background: openNow ? '#22C55E' : '#EF4444' }} />
+                      <span>
+                        {openNow
+                          ? tr('Atelier ouvert · 9h–19h', 'الورشة مفتوحة · 9:00–19:00', 'Workshop open · 9AM–7PM')
+                          : tr('Atelier fermé · Sam–Jeu 9h–19h', 'الورشة مغلقة · السبت–الخميس 9:00–19:00', 'Workshop closed · Sat–Thu 9AM–7PM')}
+                      </span>
                     </div>
-                    <h2 style={{ fontSize: '1.15rem', color: '#FFFFFF', fontWeight: 700 }}>
-                      {tr('Assemblage & SAV High-End', 'تجميع وصيانة احترافية', 'High-End Builds & Repair')}
-                    </h2>
+                    <div>
+                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', color: '#00F0FF', fontSize: '0.78rem', fontWeight: 700, marginBottom: '4px' }}>
+                        <MapPin size={14} />
+                        <span>{CONTACT_INFO.address[lang] || CONTACT_INFO.address.fr}</span>
+                      </div>
+                      <h2 style={{ fontSize: '1.15rem', color: '#FFFFFF', fontWeight: 700 }}>
+                        {tr('Assemblage & SAV High-End', 'تجميع وصيانة احترافية', 'High-End Builds & Repair')}
+                      </h2>
+                    </div>
                   </div>
+                </div>
+
+                <div className="hero-float-chip hero-float-chip--bottom" aria-hidden="true">
+                  <Truck size={13} color="#00F0FF" />
+                  <span>{tr('58 WILAYAS · 24H–48H', '58 ولاية · 24–48 ساعة', '58 WILAYAS · 24H–48H')}</span>
                 </div>
               </div>
 
@@ -332,6 +392,28 @@ export default function HomePage() {
           </div>
         </div>
       </section>
+
+      {/* ===== SCROLL-LINKED KINETIC BRAND RIBBON ===== */}
+      <div className="nh-kinetic-band" aria-hidden="true">
+        <div className="nh-kinetic-track">
+          <div className="nh-kinetic-row nh-kinetic-row--left">
+            {[...kineticRowA, ...kineticRowA].map((word, idx) => (
+              <span key={`a-${idx}`} style={{ display: 'inline-flex', alignItems: 'center', gap: '28px' }}>
+                <span>{word}</span>
+                <span className="nh-kinetic-sep" />
+              </span>
+            ))}
+          </div>
+          <div className="nh-kinetic-row nh-kinetic-row--right nh-kinetic-row--outline">
+            {[...kineticRowB, ...kineticRowB].map((word, idx) => (
+              <span key={`b-${idx}`} style={{ display: 'inline-flex', alignItems: 'center', gap: '28px' }}>
+                <span>{word}</span>
+                <span className="nh-kinetic-sep" />
+              </span>
+            ))}
+          </div>
+        </div>
+      </div>
 
       {/* ===== LIVE PUBLISHED CATALOG (ABOVE THE FOLD PRIORITY) ===== */}
       <section className="section">
@@ -397,10 +479,16 @@ export default function HomePage() {
           ) : (
             <>
               <div className="product-grid">
-                {catalogItems.map((item) => {
+                {catalogItems.map((item, idx) => {
                   const detailUrl = item.type === 'laptop' ? `/laptop/${item.id}` : `/piece/${item.id}`;
                   return (
-                    <article key={`${item.type}-${item.id}`} className="product-card">
+                    <article
+                      key={`${item.type}-${item.id}`}
+                      className="product-card nh-spotlight nh-reveal-card"
+                      data-reveal
+                      style={{ '--stagger-i': idx % 4 } as CSSProperties}
+                      onPointerMove={handleSpotlightMove}
+                    >
                       <Link to={detailUrl} className="product-card-media">
                         <img
                           src={item.image}
@@ -472,43 +560,19 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* ===== 3 BRAND PILLARS: BUILD • REPAIR • UPGRADE ===== */}
-      <section className="section section-alt section-lazy">
-        <div className="container">
-          <div className="section-head">
-            <div>
-              <h2>{tr('Trois piliers. Une exigence.', 'ثلاث ركائز. معيار واحد.', 'Three Pillars. One Standard.')}</h2>
-              <p>{tr('De la configuration sur-mesure à la réparation de précision.', 'من التجميع حسب الطلب إلى الصيانة الدقيقة.', 'From custom builds to precision hardware repair.')}</p>
-            </div>
-          </div>
-
-          <div className="nh-pillars-grid">
-            {pillars.map((p) => {
-              const Icon = p.icon;
-              return (
-                <Link key={p.num} to={p.to} className={`nh-pillar-card ${p.featured ? 'featured' : ''}`}>
-                  <div>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '16px' }}>
-                      <span className="nh-pillar-num">{p.num} / {p.title}</span>
-                      <div className="hero-dock-icon"><Icon size={18} /></div>
-                    </div>
-                    <h3 style={{ fontSize: '1.22rem', marginBottom: '10px' }}>{p.subtitle}</h3>
-                    <p style={{ margin: 0, fontSize: '0.9rem', color: 'var(--text-secondary)', lineHeight: 1.6 }}>{p.desc}</p>
-                  </div>
-                  <div style={{ color: 'var(--accent-text)', fontWeight: 700, fontSize: '0.86rem', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                    {p.cta} <ArrowRight size={15} />
-                  </div>
-                </Link>
-              );
-            })}
-          </div>
-        </div>
-      </section>
+      {/* ===== STICKY SCROLL-TELLING HARDWARE LAB: BUILD • REPAIR • UPGRADE ===== */}
+      <ScrollShowcase
+        onOpenTracking={() => {
+          setPrefilledTrackingCode('');
+          setPrefilledTrackingPhone('');
+          setTrackingOpen(true);
+        }}
+      />
 
       {/* ===== INLINE QUICK TRACKING BAR ===== */}
-      <section className="section section-lazy">
+      <section className="section">
         <div className="container">
-          <div className="nh-track-strip">
+          <div className="nh-track-strip nh-spotlight nh-reveal" data-reveal onPointerMove={handleSpotlightMove}>
             <div>
               <h2 style={{ fontSize: 'clamp(1.35rem, 2.4vw, 1.85rem)', marginBottom: '8px' }}>
                 {tr('Suivi instantané SAV & Livraison', 'تتبع فوري للصيانة والطلبيات', 'Instant Repair & Order Tracking')}
@@ -549,34 +613,43 @@ export default function HomePage() {
       </section>
 
       {/* ===== PROCESS + PROOF METRICS ===== */}
-      <section className="section section-alt section-lazy">
+      <section className="section section-alt">
         <div className="container" style={{ display: 'flex', flexDirection: 'column', gap: '36px' }}>
           <div>
-            <div className="section-head">
+            <div className="section-head nh-reveal" data-reveal>
               <h2>{tr('Commander en 4 étapes simples', 'الطلب في 4 خطوات بسيطة', 'Order in 4 Simple Steps')}</h2>
             </div>
-            <div className="nh-steps-grid">
-              {steps.map((s) => (
-                <div key={s.num} className="nh-step-card">
-                  <div className="nh-step-num">{s.num}</div>
-                  <h3 style={{ fontSize: '1.02rem', marginBottom: '6px' }}>{s.title}</h3>
-                  <p style={{ margin: 0, fontSize: '0.86rem', color: 'var(--text-secondary)' }}>{s.desc}</p>
-                </div>
-              ))}
+            <div className="nh-steps-timeline">
+              <div className="nh-steps-rail" aria-hidden="true" />
+              <div className="nh-steps-grid">
+                {steps.map((s, idx) => (
+                  <div
+                    key={s.num}
+                    className="nh-step-card nh-spotlight nh-reveal-card"
+                    data-reveal
+                    style={{ '--stagger-i': idx } as CSSProperties}
+                    onPointerMove={handleSpotlightMove}
+                  >
+                    <div className="nh-step-num">{s.num}</div>
+                    <h3 style={{ fontSize: '1.02rem', marginBottom: '6px' }}>{s.title}</h3>
+                    <p style={{ margin: 0, fontSize: '0.86rem', color: 'var(--text-secondary)' }}>{s.desc}</p>
+                  </div>
+                ))}
+              </div>
             </div>
           </div>
 
-          <div className="stats-strip">
+          <div ref={statsRef} className="stats-strip nh-reveal" data-reveal>
             <div>
-              <div className="stat-value">+1 500</div>
+              <div className="stat-value" dir="ltr">+{pcsCount.toLocaleString('fr-FR')}</div>
               <div className="stat-label">{tr('PC assemblés & réparés', 'حاسوب مجمع ومصلّح', 'PCs built & repaired')}</div>
             </div>
             <div>
-              <div className="stat-value">58</div>
+              <div className="stat-value" dir="ltr">{wilayasCount}</div>
               <div className="stat-label">{tr('Wilayas livrées', 'ولاية مشمولة بالتوصيل', 'Wilayas delivered')}</div>
             </div>
             <div>
-              <div className="stat-value">98%</div>
+              <div className="stat-value" dir="ltr">{satisfactionCount}%</div>
               <div className="stat-label">{tr('Satisfaction client', 'رضا الزبائن', 'Client satisfaction')}</div>
             </div>
             <div>
@@ -588,9 +661,9 @@ export default function HomePage() {
       </section>
 
       {/* ===== FAQ + NEWSLETTER ===== */}
-      <section className="section section-lazy">
+      <section className="section">
         <div className="container" style={{ display: 'flex', flexDirection: 'column', gap: '56px' }}>
-          <div className="grid-2" style={{ alignItems: 'start', gap: '36px' }}>
+          <div className="grid-2 nh-reveal" data-reveal style={{ alignItems: 'start', gap: '36px' }}>
             <div>
               <h2 style={{ fontSize: 'clamp(1.5rem, 2.8vw, 2rem)', marginBottom: '12px' }}>
                 {tr('Questions fréquentes', 'الأسئلة الشائعة', 'Frequently Asked Questions')}
@@ -631,7 +704,7 @@ export default function HomePage() {
             </div>
           </div>
 
-          <div className="nh-newsletter-box">
+          <div className="nh-newsletter-box nh-spotlight nh-reveal" data-reveal onPointerMove={handleSpotlightMove}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
               <div style={{ width: '50px', height: '50px', borderRadius: '12px', background: 'rgba(255,255,255,0.16)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
                 <Mail size={24} color="#FFFFFF" />

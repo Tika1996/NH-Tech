@@ -1,5 +1,7 @@
+import type { CSSProperties } from 'react';
 import { useLanguage } from '../lib/i18n';
 import { CONTACT_INFO } from '../lib/contact';
+import { useScrollReveal, handleSpotlightMove } from '../lib/useScrollEffects';
 import { Cpu, ShieldCheck, Zap, Lightbulb, Wrench, Award, Eye, Target, MapPin, CheckCircle2, ArrowRight } from 'lucide-react';
 import { Link } from 'react-router-dom';
 
@@ -8,6 +10,7 @@ export default function AboutPage() {
   const isAr = lang === 'ar';
   const isEn = lang === 'en';
   const tr = (fr: string, ar: string, en: string) => (isAr ? ar : isEn ? en : fr);
+  useScrollReveal();
 
   // Exact 6 official brand values from DESIGN.md
   const values = [
@@ -79,7 +82,7 @@ export default function AboutPage() {
       {/* Main Presentation */}
       <section className="section">
         <div className="container">
-          <div className="card" style={{ padding: 'clamp(24px, 4vw, 40px)', borderColor: 'var(--border-strong)' }}>
+          <div className="card nh-spotlight nh-reveal" data-reveal onPointerMove={handleSpotlightMove} style={{ padding: 'clamp(24px, 4vw, 40px)', borderColor: 'var(--border-strong)' }}>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '36px', alignItems: 'center' }}>
               <div style={{ textAlign: 'center' }}>
                 <div style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: '220px', height: '220px', borderRadius: '16px', background: '#0B0C10', border: '1px solid rgba(0, 240, 255, 0.3)', padding: '22px', boxShadow: 'var(--glow-blue)' }}>
@@ -139,10 +142,10 @@ export default function AboutPage() {
       </section>
 
       {/* Vision & Mission */}
-      <section className="section section-alt section-lazy">
+      <section className="section section-alt">
         <div className="container">
           <div className="grid-2">
-            <div className="card" style={{ borderTop: '3px solid var(--color-primary)' }}>
+            <div className="card nh-spotlight nh-reveal-card" data-reveal onPointerMove={handleSpotlightMove} style={{ borderTop: '3px solid var(--color-primary)' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '14px' }}>
                 <div className="hero-dock-icon"><Eye size={20} /></div>
                 <h2 style={{ fontSize: '1.35rem' }}>{tr('Notre Vision', 'رؤيتنا', 'Our Vision')}</h2>
@@ -156,7 +159,7 @@ export default function AboutPage() {
               </p>
             </div>
 
-            <div className="card" style={{ borderTop: '3px solid var(--color-accent-cyan)' }}>
+            <div className="card nh-spotlight nh-reveal-card" data-reveal onPointerMove={handleSpotlightMove} style={{ '--stagger-i': 1, borderTop: '3px solid var(--color-accent-cyan)' } as CSSProperties}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '14px' }}>
                 <div className="hero-dock-icon"><Target size={20} /></div>
                 <h2 style={{ fontSize: '1.35rem' }}>{tr('Notre Mission', 'رسالتنا', 'Our Mission')}</h2>
@@ -174,9 +177,9 @@ export default function AboutPage() {
       </section>
 
       {/* 6 Official Values (3x2 grid) */}
-      <section className="section section-lazy">
+      <section className="section">
         <div className="container">
-          <div className="section-head">
+          <div className="section-head nh-reveal" data-reveal>
             <div>
               <h2>{tr('Nos 6 valeurs', 'قيمنا الأساسية', 'Our 6 Values')}</h2>
               <p>{tr('Les principes qui guident chaque réparation et chaque configuration.', 'المبادئ التي تحكم كل صيانة وكل تجميعة.', 'The principles behind every repair and custom build.')}</p>
@@ -187,7 +190,13 @@ export default function AboutPage() {
             {values.map((v, i) => {
               const Icon = v.icon;
               return (
-                <div className="card" key={i} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                <div
+                  className="card nh-spotlight nh-reveal-card"
+                  key={i}
+                  data-reveal
+                  onPointerMove={handleSpotlightMove}
+                  style={{ '--stagger-i': i % 3, display: 'flex', flexDirection: 'column', gap: '12px' } as CSSProperties}
+                >
                   <div className="hero-dock-icon"><Icon size={19} /></div>
                   <h3 style={{ fontSize: '1.1rem' }}>{v.title}</h3>
                   <p style={{ margin: 0, fontSize: '0.88rem', color: 'var(--text-secondary)', lineHeight: 1.6 }}>{v.desc}</p>
@@ -199,9 +208,9 @@ export default function AboutPage() {
       </section>
 
       {/* Brand Promise Banner */}
-      <section className="section section-lazy" style={{ paddingTop: 0 }}>
+      <section className="section" style={{ paddingTop: 0 }}>
         <div className="container">
-          <div className="nh-newsletter-box" style={{ justifyContent: 'space-between' }}>
+          <div className="nh-newsletter-box nh-spotlight nh-reveal" data-reveal onPointerMove={handleSpotlightMove} style={{ justifyContent: 'space-between' }}>
             <div>
               <div className="font-title" style={{ fontSize: '0.76rem', color: '#00F0FF', letterSpacing: isAr ? 0 : '0.18em', marginBottom: '8px', fontWeight: 700 }}>
                 {tr('BUILD • REPAIR • UPGRADE', 'تجميع • تصليح • تطوير', 'BUILD • REPAIR • UPGRADE')}

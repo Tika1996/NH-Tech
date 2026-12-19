@@ -139,7 +139,14 @@ body {
   color: var(--text-primary);
   background: var(--bg-primary);
   overflow-x: hidden;
+  overflow-x: clip;
   transition: background-color var(--transition-base), color var(--transition-base);
+}
+
+html.theme-switching *,
+html.theme-switching *::before,
+html.theme-switching *::after {
+  transition: none !important;
 }
 
 h1, h2, h3, h4, .font-title {
@@ -324,6 +331,13 @@ button, input, select, textarea {
   transform: none !important;
 }
 
+.btn:not(:disabled):active,
+.icon-btn:active,
+.filter-pill:active,
+.hero-dock-btn:active {
+  transform: scale(0.96);
+}
+
 .btn-primary {
   background: var(--color-primary);
   color: #FFFFFF;
@@ -382,6 +396,23 @@ button, input, select, textarea {
   -webkit-backdrop-filter: blur(14px);
   border-bottom: 1px solid var(--border-color);
   transition: height var(--transition-base), box-shadow var(--transition-base), background-color var(--transition-base);
+}
+
+.scroll-progress-rail {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: var(--grad-electric-tech);
+  transform-origin: left center;
+  transform: scaleX(var(--scroll-progress, 0));
+  pointer-events: none;
+  will-change: transform;
+}
+
+[dir="rtl"] .scroll-progress-rail {
+  transform-origin: right center;
 }
 
 .header.scrolled {
@@ -586,7 +617,34 @@ button, input, select, textarea {
     radial-gradient(ellipse 40% 45% at 15% 85%, rgba(0, 240, 255, 0.08) 0%, transparent 65%),
     var(--bg-primary);
   border-bottom: 1px solid var(--border-color);
-  overflow: hidden;
+  overflow: clip;
+}
+
+.hero-spotlight-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(
+    520px circle at var(--hero-mx, 75%) var(--hero-my, 30%),
+    rgba(0, 240, 255, 0.11),
+    rgba(0, 87, 255, 0.07) 40%,
+    transparent 72%
+  );
+  z-index: 0;
+}
+
+[data-theme="light"] .hero-spotlight-layer {
+  background: radial-gradient(
+    520px circle at var(--hero-mx, 75%) var(--hero-my, 30%),
+    rgba(0, 87, 255, 0.09),
+    rgba(0, 240, 255, 0.04) 40%,
+    transparent 72%
+  );
+}
+
+.hero > .container {
+  position: relative;
+  z-index: 1;
 }
 
 .hero-grid {
@@ -649,14 +707,87 @@ button, input, select, textarea {
   gap: 7px;
 }
 
+.hero-stage {
+  position: relative;
+  perspective: 1100px;
+}
+
 .hero-visual-frame {
   position: relative;
   border-radius: var(--radius-xl);
   overflow: hidden;
   border: 1px solid var(--border-strong);
   background: #0B0C10;
-  box-shadow: var(--shadow-card);
+  box-shadow: var(--shadow-card), 0 0 36px rgba(0, 87, 255, 0.18);
   aspect-ratio: 16 / 10;
+  transform: rotateX(var(--tilt-x, 0deg)) rotateY(var(--tilt-y, 0deg));
+  transition: transform 260ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 260ms ease;
+  will-change: transform;
+}
+
+.hero-hud-corners {
+  position: absolute;
+  inset: 10px;
+  pointer-events: none;
+  z-index: 2;
+  background:
+    linear-gradient(#00F0FF, #00F0FF) left top / 14px 2px no-repeat,
+    linear-gradient(#00F0FF, #00F0FF) left top / 2px 14px no-repeat,
+    linear-gradient(#00F0FF, #00F0FF) right top / 14px 2px no-repeat,
+    linear-gradient(#00F0FF, #00F0FF) right top / 2px 14px no-repeat,
+    linear-gradient(#00F0FF, #00F0FF) left bottom / 14px 2px no-repeat,
+    linear-gradient(#00F0FF, #00F0FF) left bottom / 2px 14px no-repeat,
+    linear-gradient(#00F0FF, #00F0FF) right bottom / 14px 2px no-repeat,
+    linear-gradient(#00F0FF, #00F0FF) right bottom / 2px 14px no-repeat;
+  opacity: 0.65;
+}
+
+.hero-float-chip {
+  position: absolute;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 13px;
+  border-radius: var(--radius-full);
+  background: rgba(11, 12, 16, 0.88);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(0, 240, 255, 0.34);
+  color: #FFFFFF;
+  font-family: var(--font-title);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+  will-change: transform;
+}
+
+[dir="rtl"] .hero-float-chip {
+  letter-spacing: 0;
+  font-size: 0.78rem;
+}
+
+.hero-float-chip--top {
+  top: -14px;
+  right: 16px;
+}
+
+.hero-float-chip--bottom {
+  bottom: -14px;
+  left: 16px;
+  border-color: rgba(0, 87, 255, 0.5);
+}
+
+[dir="rtl"] .hero-float-chip--top {
+  right: auto;
+  left: 16px;
+}
+
+[dir="rtl"] .hero-float-chip--bottom {
+  left: auto;
+  right: 16px;
 }
 
 .hero-visual-frame img {
@@ -1123,6 +1254,7 @@ button, input, select, textarea {
   font-weight: 800;
   color: var(--accent-text);
   line-height: 1.1;
+  font-variant-numeric: tabular-nums;
 }
 
 .stat-label {
@@ -1464,6 +1596,485 @@ button, input, select, textarea {
   to { transform: translateX(0); }
 }
 
+/* ---- Interactive Spotlight Surface (Pointer-Reactive) ---- */
+.nh-spotlight {
+  position: relative;
+  isolation: isolate;
+}
+
+.nh-spotlight::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0;
+  transition: opacity 220ms ease-out;
+  background: radial-gradient(
+    320px circle at var(--spot-x, 50%) var(--spot-y, 50%),
+    rgba(0, 240, 255, 0.14),
+    rgba(0, 87, 255, 0.06) 45%,
+    transparent 72%
+  );
+}
+
+[data-theme="light"] .nh-spotlight::before {
+  background: radial-gradient(
+    320px circle at var(--spot-x, 50%) var(--spot-y, 50%),
+    rgba(0, 87, 255, 0.1),
+    rgba(0, 240, 255, 0.04) 45%,
+    transparent 72%
+  );
+}
+
+.nh-spotlight:hover::before {
+  opacity: 1;
+}
+
+.nh-spotlight > * {
+  position: relative;
+  z-index: 1;
+}
+
+/* ---- Scroll-Linked Kinetic Brand Ribbon ---- */
+.nh-kinetic-band {
+  position: relative;
+  overflow: clip;
+  padding: 20px 0;
+  background: #0B0C10;
+  border-bottom: 1px solid rgba(0, 240, 255, 0.18);
+  user-select: none;
+}
+
+.nh-kinetic-track {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.nh-kinetic-row {
+  display: flex;
+  align-items: center;
+  gap: 28px;
+  white-space: nowrap;
+  font-family: var(--font-title);
+  font-size: clamp(0.88rem, 1.8vw, 1.25rem);
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  color: rgba(255, 255, 255, 0.86);
+  will-change: transform;
+}
+
+[dir="rtl"] .nh-kinetic-row {
+  letter-spacing: 0;
+}
+
+.nh-kinetic-row--outline {
+  color: transparent;
+  -webkit-text-stroke: 1px rgba(0, 240, 255, 0.55);
+}
+
+.nh-kinetic-sep {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #00F0FF;
+  box-shadow: 0 0 10px rgba(0, 240, 255, 0.8);
+  flex-shrink: 0;
+}
+
+/* ---- Sticky Hardware Lab Scrollytelling ---- */
+.nh-lab-section {
+  overflow: clip;
+}
+
+.nh-lab-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.04fr) minmax(0, 0.96fr);
+  gap: 36px;
+  align-items: start;
+}
+
+.nh-lab-visual-col {
+  position: sticky;
+  top: calc(var(--header-height) + 28px);
+}
+
+.nh-lab-console {
+  background: #0B0C10;
+  border: 1px solid rgba(0, 240, 255, 0.28);
+  border-radius: var(--radius-xl);
+  padding: 18px;
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.45), 0 0 28px rgba(0, 87, 255, 0.14);
+}
+
+.nh-lab-console-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.nh-lab-console-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--font-title);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: #E5E7EB;
+}
+
+.nh-lab-led {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #00F0FF;
+  box-shadow: 0 0 10px #00F0FF;
+}
+
+.nh-lab-counter {
+  font-family: var(--font-title);
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: #00F0FF;
+}
+
+.nh-lab-progress-bars {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  margin-bottom: 14px;
+}
+
+.nh-lab-progress-seg {
+  height: 3px;
+  border-radius: 2px;
+  background: rgba(192, 198, 204, 0.18);
+  transition: background-color 260ms ease, box-shadow 260ms ease;
+}
+
+.nh-lab-progress-seg.done {
+  background: #0057FF;
+}
+
+.nh-lab-progress-seg.active {
+  background: var(--grad-electric-tech);
+  box-shadow: 0 0 10px rgba(0, 240, 255, 0.65);
+}
+
+.nh-lab-stage {
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  border: 1px solid rgba(192, 198, 204, 0.12);
+  background: #080A0F;
+  margin-bottom: 14px;
+}
+
+.nh-lab-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.nh-lab-scene {
+  opacity: 0;
+  transform: translateY(10px) scale(0.985);
+  transform-origin: center;
+  transform-box: view-box;
+  transition: opacity 380ms cubic-bezier(0.22, 1, 0.36, 1), transform 380ms cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+}
+
+.nh-lab-scene.is-active {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+.nh-lab-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.nh-lab-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 10px 8px;
+  border-radius: var(--radius-md);
+  border: 1px solid rgba(192, 198, 204, 0.16);
+  background: #14161C;
+  color: #8E9AAF;
+  font-family: var(--font-title);
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+  transition: background-color 180ms ease, color 180ms ease, border-color 180ms ease, transform 150ms ease;
+}
+
+[dir="rtl"] .nh-lab-tab {
+  letter-spacing: 0;
+  font-size: 0.78rem;
+}
+
+.nh-lab-tab:hover {
+  border-color: rgba(0, 240, 255, 0.4);
+  color: #FFFFFF;
+}
+
+.nh-lab-tab:active {
+  transform: scale(0.96);
+}
+
+.nh-lab-tab.active {
+  background: var(--color-primary);
+  border-color: rgba(0, 240, 255, 0.45);
+  color: #FFFFFF;
+  box-shadow: 0 0 18px rgba(0, 87, 255, 0.45);
+}
+
+.nh-lab-tab-num {
+  color: #00F0FF;
+}
+
+.nh-lab-tab.active .nh-lab-tab-num {
+  color: #FFFFFF;
+}
+
+.nh-lab-chapters {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.nh-lab-chapter {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 16px;
+  min-height: 280px;
+  padding: 32px 28px;
+  border-radius: var(--radius-xl);
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  opacity: 0.62;
+  transform: translateY(6px);
+  cursor: pointer;
+  transition: opacity 280ms ease, transform 280ms cubic-bezier(0.22, 1, 0.36, 1), border-color 280ms ease, box-shadow 280ms ease;
+}
+
+.nh-lab-chapter.is-active {
+  opacity: 1;
+  transform: translateY(0);
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-card), 0 0 26px rgba(0, 87, 255, 0.14);
+}
+
+.nh-lab-chapter-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.nh-lab-chapter h3 {
+  font-size: clamp(1.25rem, 2vw, 1.55rem);
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.nh-lab-chapter p {
+  margin: 0;
+  font-size: 0.94rem;
+  color: var(--text-secondary);
+  line-height: 1.65;
+}
+
+.nh-lab-chapter-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+/* ---- 4-Step Order Timeline Glowing Rail ---- */
+.nh-steps-timeline {
+  position: relative;
+}
+
+.nh-steps-rail {
+  display: none;
+}
+
+@media (min-width: 1025px) {
+  .nh-steps-rail {
+    display: block;
+    position: absolute;
+    left: 24px;
+    right: 24px;
+    top: -12px;
+    height: 3px;
+    border-radius: 999px;
+    background: var(--grad-electric-tech);
+    transform-origin: left center;
+    box-shadow: 0 0 12px rgba(0, 240, 255, 0.5);
+    pointer-events: none;
+  }
+
+  [dir="rtl"] .nh-steps-rail {
+    transform-origin: right center;
+  }
+}
+
+/* ---- Native CSS Scroll-Driven Animations (Modern Web Guidance) ---- */
+@media (prefers-reduced-motion: no-preference) {
+  .nh-svg-spin {
+    transform-origin: center;
+    transform-box: fill-box;
+    animation: nhSpin 14s linear infinite;
+  }
+
+  .nh-svg-orbit {
+    transform-origin: 230px 160px;
+    animation: nhSpin 26s linear infinite reverse;
+  }
+
+  .nh-svg-pulse {
+    animation: nhSvgPulse 2.4s ease-in-out infinite;
+  }
+
+  @keyframes nhSvgPulse {
+    0%, 100% { opacity: 0.65; }
+    50% { opacity: 1; }
+  }
+
+  @supports (animation-timeline: scroll()) {
+    @keyframes nhScrollProgress {
+      from { transform: scaleX(0); }
+      to { transform: scaleX(1); }
+    }
+
+    .scroll-progress-rail {
+      animation: nhScrollProgress auto linear both;
+      animation-timeline: scroll(root block);
+    }
+  }
+
+  @supports ((animation-timeline: scroll()) and (animation-range: 0% 100%)) {
+    @keyframes nhHeroFrameParallax {
+      from { translate: 0 0; scale: 1; }
+      to { translate: 0 -22px; scale: 0.985; }
+    }
+
+    @keyframes nhHeroChipTopParallax {
+      from { transform: translate3d(0, 0, 0); }
+      to { transform: translate3d(0, -40px, 0); }
+    }
+
+    @keyframes nhHeroChipBottomParallax {
+      from { transform: translate3d(0, 0, 0); }
+      to { transform: translate3d(0, 24px, 0); }
+    }
+
+    .hero-visual-frame {
+      animation: nhHeroFrameParallax auto linear both;
+      animation-timeline: scroll(root block);
+      animation-range: 0px 560px;
+    }
+
+    .hero-float-chip--top {
+      animation: nhHeroChipTopParallax auto linear both;
+      animation-timeline: scroll(root block);
+      animation-range: 0px 560px;
+    }
+
+    .hero-float-chip--bottom {
+      animation: nhHeroChipBottomParallax auto linear both;
+      animation-timeline: scroll(root block);
+      animation-range: 0px 560px;
+    }
+  }
+
+  @supports ((animation-timeline: view()) and (animation-range: entry)) {
+    @keyframes nhRevealUp {
+      from {
+        opacity: 0;
+        transform: translate3d(0, 28px, 0) scale(0.975);
+      }
+      to {
+        opacity: 1;
+        transform: translate3d(0, 0, 0) scale(1);
+      }
+    }
+
+    @keyframes nhKineticLeft {
+      from { transform: translate3d(4%, 0, 0); }
+      to { transform: translate3d(-10%, 0, 0); }
+    }
+
+    @keyframes nhKineticRight {
+      from { transform: translate3d(-10%, 0, 0); }
+      to { transform: translate3d(4%, 0, 0); }
+    }
+
+    @keyframes nhStepsRailGrow {
+      from { transform: scaleX(0); }
+      to { transform: scaleX(1); }
+    }
+
+    .nh-reveal {
+      animation: nhRevealUp auto linear both;
+      animation-timeline: view();
+      animation-range: entry 0% cover 22%;
+    }
+
+    .nh-reveal-card {
+      animation: nhRevealUp auto linear both;
+      animation-timeline: view();
+      animation-range: entry 0% cover 18%;
+    }
+
+    .nh-kinetic-row--left {
+      animation: nhKineticLeft auto linear both;
+      animation-timeline: view();
+      animation-range: cover 0% cover 100%;
+    }
+
+    .nh-kinetic-row--right {
+      animation: nhKineticRight auto linear both;
+      animation-timeline: view();
+      animation-range: cover 0% cover 100%;
+    }
+
+    .nh-steps-rail {
+      animation: nhStepsRailGrow auto linear both;
+      animation-timeline: view();
+      animation-range: entry 15% cover 55%;
+    }
+  }
+}
+
+/* Fallback reveal styles (active only when JS adds .nh-reveal-js on unsupported browsers) */
+html.nh-reveal-js .nh-reveal,
+html.nh-reveal-js .nh-reveal-card {
+  opacity: 0;
+  transform: translate3d(0, 24px, 0) scale(0.98);
+  transition: opacity 520ms cubic-bezier(0.22, 1, 0.36, 1), transform 520ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition-delay: calc(var(--stagger-i, 0) * 55ms);
+}
+
+html.nh-reveal-js .nh-reveal.is-visible,
+html.nh-reveal-js .nh-reveal-card.is-visible {
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+}
+
 /* ---- Responsive Breakpoints ---- */
 @media (max-width: 1024px) {
   .hero-grid,
@@ -1487,6 +2098,29 @@ button, input, select, textarea {
 
   .footer-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 920px) {
+  .nh-lab-grid {
+    grid-template-columns: 1fr;
+    gap: 20px;
+  }
+
+  .nh-lab-visual-col {
+    position: static;
+  }
+
+  .nh-lab-chapter {
+    min-height: auto;
+    opacity: 1;
+    transform: none;
+    padding: 24px 20px;
+  }
+
+  .hero-float-chip--top,
+  .hero-float-chip--bottom {
+    display: none;
   }
 }
 
@@ -1578,5 +2212,17 @@ button, input, select, textarea {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+
+  .nh-reveal,
+  .nh-reveal-card,
+  .nh-kinetic-row,
+  .hero-float-chip,
+  .hero-visual-frame,
+  .nh-lab-chapter,
+  .nh-steps-rail {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
   }
 }

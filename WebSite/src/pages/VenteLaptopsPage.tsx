@@ -1,4 +1,4 @@
-import { useEffect, useState, useMemo } from 'react';
+import { useEffect, useState, useMemo, type CSSProperties } from 'react';
 import { Link } from 'react-router-dom';
 import { useLanguage } from '../lib/i18n';
 import { getPublishedLaptops, submitWebOrder, type WebsiteLaptop } from '../lib/firebase';
@@ -6,6 +6,7 @@ import { formatImageUrl } from '../lib/imageUtils';
 import { ALGERIA_WILAYAS } from '../lib/wilayas';
 import { useCart } from '../lib/CartContext';
 import { useToast } from '../lib/ToastContext';
+import { useScrollReveal, handleSpotlightMove } from '../lib/useScrollEffects';
 import {
   Laptop, Search, Loader2, Cpu, HardDrive, Monitor,
   Shield, ShoppingCart, X, CheckCircle, Phone, User, MapPin, MessageSquare, ArrowUpDown, RotateCcw
@@ -83,6 +84,8 @@ export default function VenteLaptopsPage() {
   }, [laptops, searchQuery, activeCategory, activeBrand, sortBy]);
 
   const hasFilters = searchQuery !== '' || activeCategory !== 'all' || activeBrand !== 'all' || sortBy !== 'default';
+
+  useScrollReveal([filteredLaptops.length, activeCategory, activeBrand, sortBy]);
 
   const resetFilters = () => {
     setSearchQuery('');
@@ -242,11 +245,17 @@ export default function VenteLaptopsPage() {
             </div>
           ) : (
             <div className="product-grid">
-              {filteredLaptops.map(laptop => {
+              {filteredLaptops.map((laptop, idx) => {
                 const name = getLaptopName(laptop);
                 const imgSrc = formatImageUrl(laptop.image) || PRODUCT_PLACEHOLDER;
                 return (
-                  <article className="product-card" key={laptop.id}>
+                  <article
+                    className="product-card nh-spotlight nh-reveal-card"
+                    key={laptop.id}
+                    data-reveal
+                    style={{ '--stagger-i': idx % 4 } as CSSProperties}
+                    onPointerMove={handleSpotlightMove}
+                  >
                     <Link to={`/laptop/${laptop.id}`} className="product-card-media">
                       <img
                         src={imgSrc}

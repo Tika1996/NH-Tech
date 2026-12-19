@@ -5,6 +5,7 @@ import { useCart } from '../lib/CartContext';
 import { getPublishedPieces, submitWebOrder, type WebsitePiece } from '../lib/firebase';
 import { formatImageUrl } from '../lib/imageUtils';
 import { ALGERIA_WILAYAS } from '../lib/wilayas';
+import { useScrollReveal, handleSpotlightMove } from '../lib/useScrollEffects';
 import {
   Cpu, ShoppingCart, ArrowLeft, CheckCircle, Phone, User,
   MapPin, MessageSquare, Loader2, Share2, Tag, Shield,
@@ -32,6 +33,7 @@ export default function PieceDetailPage() {
   const [orderError, setOrderError] = useState<string | null>(null);
   const [orderSubmitting, setOrderSubmitting] = useState(false);
   const [orderSuccess, setOrderSuccess] = useState<string | null>(null);
+  useScrollReveal([id]);
 
   useEffect(() => {
     if (!id) return;
@@ -235,7 +237,7 @@ export default function PieceDetailPage() {
             </div>
           </div>
 
-          <div className="card">
+          <div className="card nh-reveal" data-reveal>
             <h2 style={{ fontSize: '1.05rem', marginBottom: '12px', display: 'flex', alignItems: 'center', gap: '8px' }}>
               <Cpu size={17} color="var(--accent-text)" />
               <span>{tr('Détails & Spécifications', 'المواصفات والتفاصيل', 'Details & Specifications')}</span>
@@ -303,7 +305,7 @@ export default function PieceDetailPage() {
             </button>
           </div>
 
-          <div id="order-checkout-card" className="card">
+          <div id="order-checkout-card" className="card nh-spotlight" onPointerMove={handleSpotlightMove}>
             {orderSuccess ? (
               <div style={{ textAlign: 'center', padding: '20px 0' }}>
                 <CheckCircle size={50} color="#22C55E" style={{ margin: '0 auto 12px' }} />
@@ -383,7 +385,7 @@ export default function PieceDetailPage() {
         </div>
       </div>
 
-      <div className="stats-strip" style={{ textAlign: 'start' }}>
+      <div className="stats-strip nh-reveal" data-reveal style={{ textAlign: 'start' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
           <div className="hero-dock-icon"><Truck size={18} /></div>
           <div>

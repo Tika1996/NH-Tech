@@ -4,6 +4,7 @@ import { useLanguage, type Lang } from '../lib/i18n';
 import { Menu, X, Globe, Sun, Moon, ChevronDown, Check, ShoppingBag } from 'lucide-react';
 import { ClientSpaceModal } from './ClientSpaceModal';
 import { useCart } from '../lib/CartContext';
+import { supportsNativeScrollTimeline, prefersReducedMotion } from '../lib/useScrollEffects';
 
 interface HeaderProps {
   scrolled: boolean;
@@ -95,7 +96,7 @@ export default function Header({ scrolled }: HeaderProps) {
   const { totalItemsCount, openCart } = useCart();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [clientSpaceOpen, setClientSpaceOpen] = useState(false);
-  const [scrollProgress, setScrollProgress] = useState(0);
+  const progressRef = useRef<HTMLDivElement>(null);
   const [theme, setTheme] = useState<'light' | 'dark'>(
     () => (localStorage.getItem('nhtech_theme') as 'light' | 'dark') || 'dark'
   );
@@ -107,16 +108,25 @@ export default function Header({ scrolled }: HeaderProps) {
   }, [theme]);
 
   useEffect(() => {
-    const handleScroll = () => {
+    if (supportsNativeScrollTimeline() || prefersReducedMotion()) return;
+    let rafId = 0;
+    const updateProgress = () => {
+      rafId = 0;
+      const el = progressRef.current;
+      if (!el) return;
       const totalHeight = document.documentElement.scrollHeight - window.innerHeight;
-      if (totalHeight > 0) {
-        setScrollProgress((window.scrollY / totalHeight) * 100);
-      } else {
-        setScrollProgress(0);
-      }
+      const ratio = totalHeight > 0 ? Math.min(1, Math.max(0, window.scrollY / totalHeight)) : 0;
+      el.style.setProperty('--scroll-progress', ratio.toFixed(4));
     };
+    const handleScroll = () => {
+      if (!rafId) rafId = requestAnimationFrame(updateProgress);
+    };
+    updateProgress();
     window.addEventListener('scroll', handleScroll, { passive: true });
-    return () => window.removeEventListener('scroll', handleScroll);
+    return () => {
+      window.removeEventListener('scroll', handleScroll);
+      if (rafId) cancelAnimationFrame(rafId);
+    };
   }, []);
 
   useEffect(() => {
@@ -132,7 +142,14 @@ export default function Header({ scrolled }: HeaderProps) {
   }, [location.pathname]);
 
   const toggleTheme = () => {
-    setTheme(prev => (prev === 'light' ? 'dark' : 'light'));
+    const root = document.documentElement;
+    root.classList.add('theme-switching');
+    setTheme((prev) => (prev === 'light' ? 'dark' : 'light'));
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        root.classList.remove('theme-switching');
+      });
+    });
   };
 
   const [trackingTab, setTrackingTab] = useState<'repair' | 'delivery'>('repair');
@@ -149,19 +166,8 @@ export default function Header({ scrolled }: HeaderProps) {
   return (
     <>
       <header className={`header ${scrolled ? 'scrolled' : ''}`}>
-        {/* Precision Scroll Progress Rail */}
-        <div
-          style={{
-            position: 'absolute',
-            top: 0,
-            left: 0,
-            height: '2px',
-            width: `${scrollProgress}%`,
-            background: 'var(--grad-electric-tech)',
-            transition: 'width 90ms linear',
-            pointerEvents: 'none',
-          }}
-        />
+        {/* Precision Scroll Progress Rail (native CSS scroll-timeline with rAF fallback) */}
+        <div ref={progressRef} className="scroll-progress-rail" aria-hidden="true" />
 
         <div className="header-inner">
           <Link to="/" className="header-logo" aria-label="NH TECH">

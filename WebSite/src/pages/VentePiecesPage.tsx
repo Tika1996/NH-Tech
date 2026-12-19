@@ -1,4 +1,4 @@
-import { useEffect, useState, useMemo } from 'react';
+import { useEffect, useState, useMemo, type CSSProperties } from 'react';
 import { Link } from 'react-router-dom';
 import { useLanguage } from '../lib/i18n';
 import { getPublishedPieces, submitWebOrder, type WebsitePiece } from '../lib/firebase';
@@ -6,6 +6,7 @@ import { formatImageUrl } from '../lib/imageUtils';
 import { ALGERIA_WILAYAS } from '../lib/wilayas';
 import { useCart } from '../lib/CartContext';
 import { useToast } from '../lib/ToastContext';
+import { useScrollReveal, handleSpotlightMove } from '../lib/useScrollEffects';
 import {
   Cpu, Search, Loader2, Package, Tag, ShoppingCart,
   X, CheckCircle, Phone, User, MapPin, MessageSquare, ArrowUpDown, RotateCcw
@@ -85,6 +86,8 @@ export default function VentePiecesPage() {
   }, [pieces, searchQuery, activeCategory, sortBy]);
 
   const hasFilters = searchQuery !== '' || activeCategory !== 'all' || sortBy !== 'default';
+
+  useScrollReveal([filteredPieces.length, activeCategory, sortBy]);
 
   const resetFilters = () => {
     setSearchQuery('');
@@ -216,10 +219,16 @@ export default function VentePiecesPage() {
             </div>
           ) : (
             <div className="product-grid">
-              {filteredPieces.map(piece => {
+              {filteredPieces.map((piece, idx) => {
                 const imgSrc = formatImageUrl(piece.image) || PRODUCT_PLACEHOLDER;
                 return (
-                  <article className="product-card" key={piece.id}>
+                  <article
+                    className="product-card nh-spotlight nh-reveal-card"
+                    key={piece.id}
+                    data-reveal
+                    style={{ '--stagger-i': idx % 4 } as CSSProperties}
+                    onPointerMove={handleSpotlightMove}
+                  >
                     <Link to={`/piece/${piece.id}`} className="product-card-media">
                       <img
                         src={imgSrc}
