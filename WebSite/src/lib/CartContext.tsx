@@ -1,5 +1,6 @@
 import { createContext, useContext, useState, useEffect, ReactNode } from 'react';
 import { useToast } from './ToastContext';
+import { useLanguage } from './i18n';
 
 export interface CartItem {
   id: string;
@@ -119,6 +120,8 @@ const CART_STORAGE_KEY = 'nhtech_website_cart';
 
 export function CartProvider({ children }: { children: ReactNode }) {
   const { showToast } = useToast();
+  const { lang } = useLanguage();
+  const tr = (fr: string, ar: string, en: string) => (lang === 'ar' ? ar : lang === 'en' ? en : fr);
   const [cart, setCart] = useState<CartItem[]>(() => {
     try {
       const saved = localStorage.getItem(CART_STORAGE_KEY);
@@ -146,7 +149,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
     const availableStock = newItem.maxStock !== undefined ? newItem.maxStock : 999;
 
     if (availableStock <= 0) {
-      showToast(`⚠️ Ce produit est en rupture de stock !`, 'error');
+      showToast(tr('Ce produit est en rupture de stock !', 'هذا المنتج غير متوفر في المخزون حالياً!', 'This product is currently out of stock!'), 'error');
       return;
     }
 
@@ -185,9 +188,23 @@ export function CartProvider({ children }: { children: ReactNode }) {
     });
 
     if (stockLimitReached) {
-      showToast(`⚠️ Quantité maximale disponible en stock atteinte (${availableStock}) !`, 'info');
+      showToast(
+        tr(
+          `Quantité maximale disponible en stock atteinte (${availableStock}) !`,
+          `تم الوصول إلى أقصى كمية متوفرة في المخزون (${availableStock})!`,
+          `Maximum available stock reached (${availableStock})!`
+        ),
+        'info'
+      );
     } else {
-      showToast(`"${newItem.name}" ajouté au panier !`, 'success');
+      showToast(
+        tr(
+          `"${newItem.name}" ajouté au panier !`,
+          `تمت إضافة "${newItem.name}" إلى السلة!`,
+          `"${newItem.name}" added to cart!`
+        ),
+        'success'
+      );
     }
   };
 
@@ -217,7 +234,14 @@ export function CartProvider({ children }: { children: ReactNode }) {
     );
 
     if (limitReached) {
-      showToast(`⚠️ Stock maximum disponible atteint (${max}) !`, 'info');
+      showToast(
+        tr(
+          `Stock maximum disponible atteint (${max}) !`,
+          `تم الوصول إلى الحد الأقصى المتوفر (${max})!`,
+          `Maximum available stock reached (${max})!`
+        ),
+        'info'
+      );
     }
   };
 

@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500" width="800" height="500" role="img" aria-label="NH TECH Hardware">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#05070B"/>
+      <stop offset="55%" stop-color="#0A1328"/>
+      <stop offset="100%" stop-color="#061B3A"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#0057FF"/>
+      <stop offset="100%" stop-color="#00F0FF"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="50%" cy="45%" r="42%">
+      <stop offset="0%" stop-color="#0057FF" stop-opacity="0.32"/>
+      <stop offset="100%" stop-color="#0057FF" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="800" height="500" fill="url(#bg)"/>
+  <rect width="800" height="500" fill="url(#glow)"/>
+  <g stroke="#00F0FF" stroke-opacity="0.06" stroke-width="1">
+    <path d="M0 100 H800 M0 200 H800 M0 300 H800 M0 400 H800"/>
+    <path d="M160 0 V500 M320 0 V500 M480 0 V500 M640 0 V500"/>
+  </g>
+  <g transform="translate(400 220)">
+    <rect x="-86" y="-58" width="172" height="108" rx="12" fill="#0B162C" stroke="url(#accent)" stroke-width="3"/>
+    <rect x="-72" y="-44" width="144" height="80" rx="6" fill="#071022"/>
+    <circle cx="0" cy="-4" r="18" fill="none" stroke="url(#accent)" stroke-width="2.5"/>
+    <path d="M-8 -4 H8 M0 -12 V4" stroke="#00F0FF" stroke-width="2.5" stroke-linecap="round"/>
+    <path d="M-112 58 H112 L96 72 H-96 Z" fill="url(#accent)" opacity="0.9"/>
+  </g>
+  <text x="400" y="346" text-anchor="middle" fill="#FFFFFF" font-family="Segoe UI, Arial, sans-serif" font-size="34" font-weight="800" letter-spacing="6">NH TECH</text>
+  <text x="400" y="378" text-anchor="middle" fill="#94A3B8" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="600" letter-spacing="4">BUILD • REPAIR • UPGRADE</text>
+</svg>

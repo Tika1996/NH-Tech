@@ -7,11 +7,12 @@ import { formatImageUrl } from '../lib/imageUtils';
 import { useCart } from '../lib/CartContext';
 import { ClientSpaceModal } from '../components/ClientSpaceModal';
 import {
-  Laptop, Cpu, Wrench, ShieldCheck, ShoppingCart, ShoppingBag, ArrowRight, ArrowLeft,
-  CheckCircle2, Star, Zap, HardDrive, Truck, RefreshCw, Lock, Sparkles,
-  HelpCircle, Mail, Send, ChevronDown, ChevronUp, Package, Clock, Phone,
-  CreditCard, Search, ArrowUpRight, HelpCircle as QuestionIcon, Award
+  Laptop, Cpu, Wrench, ShieldCheck, ShoppingCart, ShoppingBag, ArrowRight,
+  Star, Truck, Lock, Sparkles, HelpCircle, Mail, Send, Award, MessageCircle
 } from 'lucide-react';
+import { CONTACT_INFO } from '../lib/contact';
+
+const PRODUCT_PLACEHOLDER = './assets/placeholder-product.svg';
 
 function Counter({ end, prefix = '+', suffix = '' }: { end: number; prefix?: string; suffix?: string }) {
   const [count, setCount] = useState(0);
@@ -39,7 +40,7 @@ function Counter({ end, prefix = '+', suffix = '' }: { end: number; prefix?: str
     return () => observer.disconnect();
   }, [end]);
 
-  return <div className="stat-number" ref={ref} style={{ fontSize: '1.8rem', fontWeight: 800 }}>{prefix}{count}{suffix}</div>;
+  return <div className="stat-number" ref={ref} style={{ fontSize: '1.8rem', fontWeight: 800 }}>{prefix}{count.toLocaleString()}{suffix}</div>;
 }
 
 export default function HomePage() {
@@ -115,13 +116,13 @@ export default function HomePage() {
     {
       icon: Truck,
       title: tr('Livraison Rapide', 'توصيل سريع', 'Fast Delivery'),
-      desc: tr('Livraison sécurisée partout.', 'توصيل آمن إلى كل الولايات.', 'Secure delivery across all wilayas.'),
+      desc: tr('Livraison sécurisée partout en Algérie.', 'توصيل آمن إلى كل الولايات.', 'Secure delivery across all 58 wilayas.'),
       link: '/vente-laptops'
     },
     {
       icon: Lock,
       title: tr('Paiement Sécurisé', 'دفع آمن', 'Secure Payment'),
-      desc: tr('Paiement 100% sécurisé et flexible.', 'دفع 100% آمن ومرن عند الاستلام.', '100% secure cash on delivery.'),
+      desc: tr('Paiement à la livraison simple et flexible.', 'دفع 100% آمن ومرن عند الاستلام.', '100% secure cash on delivery.'),
       link: '/vente-pieces'
     }
   ];
@@ -131,18 +132,35 @@ export default function HomePage() {
     { num: 2, title: tr('Commandez', 'اطلب', 'Order'), desc: tr('En ligne en toute sécurité', 'عبر الإنترنت بأمان', 'Safely online') },
     { num: 3, title: tr('Nous préparons', 'نجهز طلبك', 'We Prepare'), desc: tr('Votre commande avec soin', 'طلبك بكل عناية', 'Your order with care') },
     { num: 4, title: tr('Nous livrons', 'نوصل لك', 'We Deliver'), desc: tr('Rapide et sécurisé', 'سريع وآمن', 'Fast and secure') },
-    { num: 5, title: tr('Vous profitez', 'استمتع بجهازك', 'Enjoy'), desc: tr('Satisfait ou remboursé', 'رضاك مضمون', 'Satisfaction guaranteed') },
+    { num: 5, title: tr('Vous profitez', 'استمتع بجهازك', 'Enjoy'), desc: tr('Garanti et vérifié', 'مضمون ومفحوص', 'Tested & guaranteed') },
   ];
 
   const testimonials = [
     {
       name: 'Yacine B.',
-      text: isAr ? 'خدمة سريعة واحترافية! لابتوبي عاد يعمل كالجديد تماماً. شكراً NH TECH 🙏' : 'Service rapide et professionnel ! Mon laptop fonctionne comme neuf. Merci NH TECH 🙏',
+      text: tr(
+        'Service rapide et professionnel ! Mon laptop fonctionne comme neuf. Merci NH TECH.',
+        'خدمة سريعة واحترافية! لابتوبي عاد يعمل كالجديد تماماً. شكراً NH TECH.',
+        'Fast and professional service! My laptop runs like brand new again. Thanks NH TECH.'
+      ),
       rating: 5
     },
     {
       name: 'Safia M.',
-      text: isAr ? 'استلمت طلبي بسرعة كبيرة وفي حالة ممتازة. أنصح بهم 100%.' : 'J\'ai reçu ma commande très rapidement et en parfait état. Je recommande à 100%.',
+      text: tr(
+        'J\'ai reçu ma commande très rapidement et en parfait état. Je recommande à 100%.',
+        'استلمت طلبي بسرعة كبيرة وفي حالة ممتازة. أنصح بهم 100%.',
+        'Received my order very quickly and in perfect condition. 100% recommended.'
+      ),
+      rating: 5
+    },
+    {
+      name: 'Amine K.',
+      text: tr(
+        'Très bon conseil pour le choix des pièces et montage impeccable avec stress-test.',
+        'نصائح ممتازة لاختيار القطع وتجميع احترافي جداً مع اختبار الأداء.',
+        'Great advice choosing the right parts and spotless assembly with full stress-testing.'
+      ),
       rating: 5
     }
   ];
@@ -158,55 +176,74 @@ export default function HomePage() {
       image: string;
       type: 'laptop' | 'piece';
       rawPrice: number;
+      stock: number;
     }> = [];
 
     laptops.forEach((l) => {
       combined.push({
         id: l.id,
-        name: l.name?.fr || l.name?.ar || 'Laptop',
+        name: (isAr ? l.name?.ar : l.name?.fr) || l.name?.fr || l.name?.ar || 'Laptop',
         specs: [l.specs?.cpu, l.specs?.ram, l.specs?.gpu].filter(Boolean).join(' • ') || (l.brand || ''),
         price: `${(l.price || 0).toLocaleString()} DZD`,
-        badge: l.condition === 'Neuf' ? (isAr ? 'جديد' : 'Neuf') : null,
+        badge: l.condition === 'Neuf' ? (lang === 'ar' ? 'جديد' : lang === 'en' ? 'New' : 'Neuf') : null,
         badgeClass: 'nh-badge-new',
-        image: l.image || 'https://images.unsplash.com/photo-1603302576837-37561b2e2302?w=600',
+        image: formatImageUrl(l.image) || PRODUCT_PLACEHOLDER,
         type: 'laptop',
         rawPrice: l.price || 0,
+        stock: l.stock ?? 0,
       });
     });
 
     pieces.forEach((p) => {
       combined.push({
         id: p.id,
-        name: p.name || 'Pièce',
+        name: p.name || (lang === 'ar' ? 'قطعة' : lang === 'en' ? 'Part' : 'Pièce'),
         specs: [p.brand, p.ref].filter(Boolean).join(' • ') || (p.categoryLabel || ''),
         price: `${(p.price || 0).toLocaleString()} DZD`,
         badge: null,
         badgeClass: undefined,
-        image: p.image || 'https://images.unsplash.com/photo-1591799264318-7e6ef8ddb7ea?w=600',
+        image: formatImageUrl(p.image) || PRODUCT_PLACEHOLDER,
         type: 'piece',
         rawPrice: p.price || 0,
+        stock: p.stock ?? 0,
       });
     });
 
     return combined.slice(0, 8);
-  }, [laptops, pieces, isAr]);
+  }, [laptops, pieces, isAr, lang]);
 
   const faqs = [
     {
       q: tr('Quels sont les délais de livraison ?', 'ما هي مواعيد التسليم؟', 'What are the delivery times?'),
-      a: tr('La livraison est effectuée sous 24h à 48h dans toutes les wilayas avec paiement à la livraison.', 'يتم التوصيل في غضون 24 إلى 48 ساعة في جميع الولايات مع الدفع عند الاستلام.', 'Delivery takes 24 to 48 hours across all wilayas with cash on delivery.')
+      a: tr(
+        'La livraison est effectuée sous 24h à 48h dans toutes les wilayas avec paiement à la livraison.',
+        'يتم التوصيل في غضون 24 إلى 48 ساعة في جميع الولايات مع الدفع عند الاستلام.',
+        'Delivery takes 24 to 48 hours across all 58 wilayas with cash on delivery.'
+      )
     },
     {
-      q: tr('Comment suivre ma commande ?', 'كيف يمكنني متابعة طلبي؟', 'How can I track my order?'),
-      a: tr('Cliquez sur "Suivi Livraison" en haut de la page et entrez votre numéro de commande et téléphone.', 'يمكنك النقر على "تتبع الشحنة" أعلى الصفحة وإدخال رقم التتبع ورقم الهاتف لمتابعة طلبك مباشرة.', 'Click "Order Tracking" at the top of the page and enter your order ID and phone number.')
+      q: tr('Comment suivre ma commande ou réparation ?', 'كيف يمكنني متابعة طلبي أو صيانة جهازي؟', 'How can I track my order or repair?'),
+      a: tr(
+        'Cliquez sur "Suivi Livraison" en haut de la page ou scannez le QR code sur votre bon de réception SAV.',
+        'انقر على "تتبع الشحنة" أعلى الصفحة أو امسح رمز QR الموجود على وصل الصيانة.',
+        'Click "Order Tracking" in the header or scan the QR code on your repair receipt.'
+      )
     },
     {
       q: tr('Les produits sont-ils garantis ?', 'هل المنتجات مضمونة؟', 'Do products come with a warranty?'),
-      a: tr('Oui, tous nos produits bénéficient d\'une garantie officielle de 12 à 36 mois.', 'نعم، جميع المنتجات مصحوبة بضمان رسمي من 12 إلى 36 شهراً.', 'Yes, all our products come with an official 12 to 36 month warranty.')
+      a: tr(
+        'Oui, chaque produit vendu affiche sa durée de garantie officielle vérifiée en boutique.',
+        'نعم، كل منتج معروض يحمل مدة ضمان رسمية موثقة في المحل.',
+        'Yes, every product displays its official warranty duration verified at our shop.'
+      )
     },
     {
       q: tr('Puis-je retourner un produit ?', 'هل يمكنني إرجاع المنتج؟', 'Can I return a product?'),
-      a: tr('Oui, notre politique de retour vous permet d\'échanger ou retourner un produit sous 7 jours.', 'نعم، تتيح سياسة الإرجاع إمكانية استبدال أو إرجاع المنتج خلال 7 أيام.', 'Yes, our return policy lets you exchange or return a product within 7 days.')
+      a: tr(
+        'Oui, notre politique de retour vous permet d\'échanger ou retourner un produit sous 7 jours selon les conditions de garantie.',
+        'نعم، تتيح سياسة الإرجاع إمكانية استبدال أو إرجاع المنتج خلال 7 أيام وفق شروط الضمان.',
+        'Yes, our return policy allows exchanges or returns within 7 days under warranty terms.'
+      )
     }
   ];
 
@@ -225,7 +262,7 @@ export default function HomePage() {
         'success'
       );
       setNewsletterEmail('');
-    } catch (err: any) {
+    } catch (err) {
       console.warn('Newsletter subscribe error:', err);
       showToast(
         tr(
@@ -246,19 +283,19 @@ export default function HomePage() {
       <section className="hero" style={{ padding: '60px 0 80px', position: 'relative' }}>
         <div className="container">
           <div className="hero-grid">
-            
+
             {/* Left Content */}
             <div className="hero-content">
               <div className="nh-hero-tagline">
                 <Sparkles size={14} color="#00F0FF" />
                 {tr('BIENVENUE CHEZ NH TECH', 'مرحباً بكم في NH TECH', 'WELCOME TO NH TECH')}
               </div>
-              
+
               <h1 style={{ fontSize: 'clamp(2.4rem, 4.5vw, 3.8rem)', lineHeight: 1.12, fontWeight: 900, marginBottom: '18px' }}>
-                {tr('Votre Tech.', 'تكنولوجيا تك.', 'Your Tech.')}<br />
+                {tr('Votre Tech.', 'تكنولوجيتك.', 'Your Tech.')}<br />
                 <span className="gradient-text">{tr('Notre Expertise.', 'خبرتنا.', 'Our Expertise.')}</span>
               </h1>
-              
+
               <p className="hero-subtitle" style={{ fontSize: '1.1rem', color: 'var(--text-secondary)', lineHeight: 1.6, marginBottom: '28px', maxWidth: '520px' }}>
                 {tr(
                   'Laptops haute performance, pièces d\'origine et service de réparation professionnel.',
@@ -266,7 +303,7 @@ export default function HomePage() {
                   'High-performance laptops, genuine hardware parts, and professional repair service.'
                 )}
               </p>
-              
+
               <div className="hero-buttons" style={{ display: 'flex', gap: '14px', flexWrap: 'wrap', marginBottom: '36px' }}>
                 <Link to="/vente-laptops" className="btn btn-primary btn-lg" style={{ background: 'var(--gradient-principal)', border: 'none', color: '#FFFFFF', fontWeight: 800 }}>
                   {tr('Découvrir nos Laptops', 'تصفح اللابتوبات', 'Explore Laptops')} <ArrowRight size={18} />
@@ -285,65 +322,72 @@ export default function HomePage() {
               {/* Trust Bar */}
               <div className="nh-trust-bar">
                 <div className="nh-trust-item"><ShieldCheck size={16} color="#00F0FF" /> {tr('Produits 100% Certifiés', 'منتجات 100% معتمدة', '100% Certified Products')}</div>
-                <div className="nh-trust-item"><Award size={16} color="#00F0FF" /> {tr('Garantie 12 à 36 mois', 'ضمان 12 إلى 36 شهراً', '12–36 Months Warranty')}</div>
-                <div className="nh-trust-item"><Truck size={16} color="#00F0FF" /> {tr('Livraison Rapide & Sécurisée', 'توصيل سريع وآمن', 'Fast & Secure Delivery')}</div>
+                <div className="nh-trust-item"><Award size={16} color="#00F0FF" /> {tr('Garantie officielle', 'ضمان رسمي', 'Official Warranty')}</div>
+                <div className="nh-trust-item"><Truck size={16} color="#00F0FF" /> {tr('Livraison 58 wilayas', 'توصيل لـ 58 ولاية', '58-Wilaya Delivery')}</div>
               </div>
             </div>
 
             {/* Right Visual + Quick Access Cards */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: '20px', position: 'relative' }}>
-              
+
               {/* Top Quick Access Cards */}
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '14px' }}>
-                <div className="nh-quick-card" onClick={() => setTrackingOpen(true)}>
-                  <div style={{ width: '38px', height: '38px', borderRadius: '10px', background: 'var(--bg-accent-dynamic)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--color-accent-dynamic)' }}>
+                <button
+                  type="button"
+                  className="nh-quick-card"
+                  onClick={() => setTrackingOpen(true)}
+                  style={{ border: '1px solid var(--border-color)', textAlign: isAr ? 'right' : 'left', cursor: 'pointer' }}
+                >
+                  <div style={{ width: '38px', height: '38px', borderRadius: '10px', background: 'var(--bg-accent-dynamic)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--color-accent-dynamic)', flexShrink: 0 }}>
                     <Wrench size={20} />
                   </div>
                   <div>
-                    <div style={{ fontSize: '0.85rem', fontWeight: 800 }}>{isAr ? 'متابعة الصيانة' : 'Suivi SAV Réparation'}</div>
-                    <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>{isAr ? 'حالة تصليح جهازك ➔' : 'Suivez votre dossier ➔'}</div>
+                    <div style={{ fontSize: '0.85rem', fontWeight: 800, color: 'var(--text-primary)' }}>{tr('Suivi SAV Réparation', 'متابعة الصيانة', 'Repair Tracking')}</div>
+                    <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>{tr('Suivez votre dossier →', 'حالة تصليح جهازك ←', 'Track your repair →')}</div>
                   </div>
-                </div>
+                </button>
 
-                <div className="nh-quick-card" onClick={() => window.location.hash = '#/vente-pieces'}>
-                  <div style={{ width: '38px', height: '38px', borderRadius: '10px', background: 'var(--bg-accent-dynamic)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--color-accent-dynamic)' }}>
+                <Link to="/vente-pieces" className="nh-quick-card" style={{ textDecoration: 'none', color: 'inherit' }}>
+                  <div style={{ width: '38px', height: '38px', borderRadius: '10px', background: 'var(--bg-accent-dynamic)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--color-accent-dynamic)', flexShrink: 0 }}>
                     <ShoppingBag size={20} />
                   </div>
                   <div>
-                    <div style={{ fontSize: '0.85rem', fontWeight: 800 }}>{isAr ? 'قطع الغيار والعتاد' : 'Composants & Pièces'}</div>
-                    <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>{isAr ? 'تصفح العتاد المتوفر ➔' : 'Découvrez notre catalogue ➔'}</div>
+                    <div style={{ fontSize: '0.85rem', fontWeight: 800 }}>{tr('Composants & Pièces', 'قطع الغيار والعتاد', 'Parts & Hardware')}</div>
+                    <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>{tr('Découvrez notre catalogue →', 'تصفح العتاد المتوفر ←', 'Browse our catalog →')}</div>
                   </div>
-                </div>
+                </Link>
               </div>
 
-              {/* Central Glowing Tech Graphics Card */}
+              {/* Central Glowing Tech Card */}
               <div style={{
                 position: 'relative',
                 borderRadius: '24px',
                 overflow: 'hidden',
                 border: '1.5px solid rgba(0, 240, 255, 0.25)',
                 boxShadow: '0 20px 60px rgba(0, 87, 255, 0.25)',
-                height: '320px'
+                height: '320px',
+                background: '#07090E'
               }}>
                 <img
                   src="https://images.unsplash.com/photo-1587202372775-e229f172b9d7?auto=format&fit=crop&w=800&q=80"
                   alt="NH TECH High Performance Hardware"
+                  onError={(e) => { e.currentTarget.src = PRODUCT_PLACEHOLDER; }}
                   style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                 />
                 <div style={{
                   position: 'absolute',
                   inset: 0,
-                  background: 'linear-gradient(180deg, rgba(7, 9, 14, 0.2) 0%, rgba(7, 9, 14, 0.8) 100%)',
+                  background: 'linear-gradient(180deg, rgba(7, 9, 14, 0.2) 0%, rgba(7, 9, 14, 0.82) 100%)',
                   display: 'flex',
                   alignItems: 'flex-end',
                   padding: '24px'
                 }}>
                   <div>
                     <span style={{ background: 'var(--bleu)', color: '#FFFFFF', padding: '4px 10px', borderRadius: '8px', fontSize: '0.75rem', fontWeight: 800, textTransform: 'uppercase' }}>
-                      NH TECH ATELIER
+                      {tr('NH TECH ATELIER', 'ورشة NH TECH', 'NH TECH WORKSHOP')}
                     </span>
                     <h3 style={{ fontSize: '1.3rem', marginTop: '8px', color: '#FFFFFF' }}>
-                      {isAr ? 'تجميع وتصليح الاحترافيين' : 'Assemblage & Réparation High-End'}
+                      {tr('Assemblage & Réparation High-End', 'تجميع وتصليح احترافي', 'High-End PC Builds & Repair')}
                     </h3>
                   </div>
                 </div>
@@ -359,25 +403,25 @@ export default function HomePage() {
       <section className="section">
         <div className="container">
           <div className="section-title" style={{ textAlign: 'center', marginBottom: '44px' }}>
-            <h2>{isAr ? 'خدماتنا، راحة بالك 🍃' : 'Nos services, votre tranquillité 🍃'}</h2>
+            <h2>{tr('Nos services, votre tranquillité', 'خدماتنا، راحة بالك', 'Our Services, Your Peace of Mind')}</h2>
             <p className="subtitle" style={{ color: 'var(--text-secondary)' }}>
-              {isAr ? 'كل ما تحتاجه في مكان واحد.' : 'Tout ce dont vous avez besoin, au même endroit.'}
+              {tr('Tout ce dont vous avez besoin, au même endroit.', 'كل ما تحتاجه في مكان واحد.', 'Everything you need, all in one place.')}
             </p>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '20px' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '20px' }}>
             {services.map((s, idx) => {
               const IconComp = s.icon;
               return (
                 <Link to={s.link} key={idx} style={{ textDecoration: 'none', color: 'inherit' }}>
-                  <div className="formation-card" style={{ padding: '24px', borderRadius: '18px', background: 'var(--bg-card)', border: '1px solid var(--border-color)', transition: 'all 0.25s ease' }}>
+                  <div className="formation-card" style={{ padding: '24px', borderRadius: '18px', background: 'var(--bg-card)', border: '1px solid var(--border-color)', transition: 'all 0.25s ease', height: '100%' }}>
                     <div style={{ width: '48px', height: '48px', borderRadius: '14px', background: 'var(--bg-accent-dynamic)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--color-accent-dynamic)', marginBottom: '16px' }}>
                       <IconComp size={24} />
                     </div>
                     <h3 style={{ fontSize: '1.15rem', marginBottom: '8px' }}>{s.title}</h3>
                     <p style={{ fontSize: '0.88rem', color: 'var(--text-secondary)', lineHeight: 1.5, marginBottom: '16px' }}>{s.desc}</p>
                     <div style={{ color: 'var(--color-accent-dynamic)', fontWeight: 700, fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                      {isAr ? 'اكتشف' : 'Découvrir'} <ArrowRight size={14} />
+                      {tr('Découvrir', 'اكتشف', 'Explore')} <ArrowRight size={14} />
                     </div>
                   </div>
                 </Link>
@@ -391,9 +435,9 @@ export default function HomePage() {
       <section className="section" style={{ background: 'var(--bg-secondary)', padding: '70px 0' }}>
         <div className="container">
           <div className="section-title" style={{ textAlign: 'center', marginBottom: '44px' }}>
-            <h2>{isAr ? 'كيف يعمل الموقع؟' : 'Comment ça marche ?'}</h2>
+            <h2>{tr('Comment ça marche ?', 'كيف يعمل الموقع؟', 'How It Works')}</h2>
             <p className="subtitle" style={{ color: 'var(--text-secondary)' }}>
-              {isAr ? 'تجربة بسيطة وسريعة في 5 خطوات.' : 'Une expérience simple et rapide en 5 étapes.'}
+              {tr('Une expérience simple et rapide en 5 étapes.', 'تجربة بسيطة وسريعة في 5 خطوات.', 'A simple, fast 5-step experience.')}
             </p>
           </div>
 
@@ -413,40 +457,31 @@ export default function HomePage() {
       <section className="section">
         <div className="container">
           <div className="section-title" style={{ textAlign: 'center', marginBottom: '44px' }}>
-            <h2>{isAr ? 'ماذا يقول زبائننا 🍃' : 'Ce que disent nos clients 🍃'}</h2>
+            <h2>{tr('Ce que disent nos clients', 'ماذا يقول زبائننا', 'What Our Customers Say')}</h2>
             <p className="subtitle" style={{ color: 'var(--text-secondary)' }}>
-              {isAr ? 'رضاكم هو أولويتنا القصوى.' : 'Votre satisfaction, notre priorité.'}
+              {tr('Votre satisfaction, notre priorité.', 'رضاكم هو أولويتنا القصوى.', 'Your satisfaction is our top priority.')}
             </p>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(270px, 1fr))', gap: '24px', maxWidth: '900px', margin: '0 auto' }}>
-            {testimonials.map((t, idx) => (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '24px', maxWidth: '1080px', margin: '0 auto' }}>
+            {testimonials.map((item, idx) => (
               <div key={idx} className="formation-card" style={{ padding: '24px', borderRadius: '18px', background: 'var(--bg-card)', border: '1px solid var(--border-color)' }}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '14px' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                    <div style={{ width: '40px', height: '40px', borderRadius: '50%', background: 'linear-gradient(135deg, #0057FF 0%, #00F0FF 100%)', color: '#FFF', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800 }}>
-                      {t.name[0]}
-                    </div>
-                    <div>
-                      <div style={{ fontWeight: 800, fontSize: '0.95rem' }}>{t.name}</div>
-                      <div style={{ display: 'flex', gap: '2px', marginTop: '2px' }}>
-                        {[...Array(t.rating)].map((_, i) => (
-                          <Star key={i} size={13} fill="#22C55E" color="#22C55E" />
-                        ))}
-                      </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '14px' }}>
+                  <div style={{ width: '40px', height: '40px', borderRadius: '50%', background: 'linear-gradient(135deg, #0057FF 0%, #00F0FF 100%)', color: '#FFF', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800 }}>
+                    {item.name[0]}
+                  </div>
+                  <div>
+                    <div style={{ fontWeight: 800, fontSize: '0.95rem' }}>{item.name}</div>
+                    <div style={{ display: 'flex', gap: '2px', marginTop: '2px' }}>
+                      {[...Array(item.rating)].map((_, i) => (
+                        <Star key={i} size={13} fill="#22C55E" color="#22C55E" />
+                      ))}
                     </div>
                   </div>
                 </div>
-                <p style={{ fontSize: '0.9rem', color: 'var(--text-secondary)', lineHeight: 1.6 }}>"{t.text}"</p>
+                <p style={{ fontSize: '0.9rem', color: 'var(--text-secondary)', lineHeight: 1.6 }}>"{item.text}"</p>
               </div>
             ))}
-          </div>
-
-          {/* Pagination dots */}
-          <div style={{ display: 'flex', justifyContent: 'center', gap: '8px', marginTop: '28px' }}>
-            <span style={{ width: '10px', height: '10px', borderRadius: '50%', background: '#00F0FF' }}></span>
-            <span style={{ width: '10px', height: '10px', borderRadius: '50%', background: 'rgba(255,255,255,0.2)' }}></span>
-            <span style={{ width: '10px', height: '10px', borderRadius: '50%', background: 'rgba(255,255,255,0.2)' }}></span>
           </div>
         </div>
       </section>
@@ -454,68 +489,83 @@ export default function HomePage() {
       {/* ===== SECTION 4: POPULAR PRODUCTS ===== */}
       <section className="section" style={{ background: 'var(--bg-secondary)', padding: '70px 0' }}>
         <div className="container">
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '36px' }}>
-            <h2>{isAr ? 'المنتجات الأكثر طلباً' : 'Produits populaires'}</h2>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '36px', gap: '12px', flexWrap: 'wrap' }}>
+            <h2>{tr('Produits populaires', 'المنتجات الأكثر طلباً', 'Popular Products')}</h2>
             <Link to="/vente-laptops" style={{ color: 'var(--color-accent-dynamic)', fontWeight: 700, textDecoration: 'none', display: 'flex', alignItems: 'center', gap: '6px' }}>
-              {isAr ? 'عرض الكل' : 'Voir tout'} <ArrowRight size={16} />
+              {tr('Voir tout', 'عرض الكل', 'View all')} <ArrowRight size={16} />
             </Link>
           </div>
 
           {popularProducts.length === 0 ? (
             <div style={{ textAlign: 'center', padding: '40px 20px', background: 'var(--bg-card)', borderRadius: '18px', border: '1px solid var(--border-color)' }}>
               <p style={{ color: 'var(--text-secondary)', fontSize: '0.95rem', marginBottom: '16px' }}>
-                {isAr
-                  ? 'لا توجد منتجات منشورة حالياً. المنتجات التي تنشرها من التطبيق ستظهر هنا تلقائياً!'
-                  : 'Aucun produit publié pour le moment. Les laptops et pièces que vous publiez depuis l\'application s\'afficheront ici automatiquement !'}
+                {tr(
+                  'Aucun produit publié pour le moment. Les laptops et pièces publiés depuis l\'application s\'afficheront ici automatiquement !',
+                  'لا توجد منتجات منشورة حالياً. المنتجات التي تنشرها من التطبيق ستظهر هنا تلقائياً!',
+                  'No published products yet. Laptops and parts published from the app will appear here automatically!'
+                )}
               </p>
-              <div style={{ display: 'flex', gap: '12px', justifyContent: 'center' }}>
+              <div style={{ display: 'flex', gap: '12px', justifyContent: 'center', flexWrap: 'wrap' }}>
                 <Link to="/vente-laptops" className="btn btn-secondary btn-sm">
-                  {isAr ? 'تصفح اللابتوبات' : 'Découvrir nos Laptops'}
+                  {tr('Découvrir nos Laptops', 'تصفح اللابتوبات', 'Explore Laptops')}
                 </Link>
                 <Link to="/vente-pieces" className="btn btn-secondary btn-sm">
-                  {isAr ? 'تصفح قطع الغيار' : 'Découvrir nos Pièces'}
+                  {tr('Découvrir nos Pièces', 'تصفح قطع الغيار', 'Explore Parts')}
                 </Link>
               </div>
             </div>
           ) : (
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: '20px' }}>
-              {popularProducts.map((prod) => (
-                <div key={prod.id} className="formation-card" style={{ borderRadius: '18px', background: 'var(--bg-card)', border: '1px solid var(--border-color)', overflow: 'hidden' }}>
-                  <div style={{ position: 'relative', height: '180px', overflow: 'hidden', background: '#07090E' }}>
-                    <img src={formatImageUrl(prod.image)} alt={prod.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                    {prod.badge && (
-                      <span className={prod.badgeClass} style={{ position: 'absolute', top: '12px', right: '12px' }}>
-                        {prod.badge}
-                      </span>
-                    )}
-                  </div>
-                  <div style={{ padding: '20px' }}>
-                    <h3 style={{ fontSize: '1.05rem', marginBottom: '6px' }}>{prod.name}</h3>
-                    <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginBottom: '16px' }}>{prod.specs}</p>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <span style={{ fontSize: '1.1rem', fontWeight: 900, color: 'var(--bleu)' }}>{prod.price}</span>
-                      <button
-                        type="button"
-                        onClick={() => addToCart({
-                          id: prod.id,
-                          name: prod.name,
-                          price: prod.rawPrice,
-                          image: prod.image,
-                          specs: prod.specs,
-                          type: prod.type
-                        })}
-                        className="btn btn-primary btn-sm"
-                        style={{ padding: '8px 14px', borderRadius: '10px', display: 'flex', alignItems: 'center', gap: '6px' }}
-                      >
-                        <ShoppingCart size={16} />
-                        <span style={{ fontSize: '0.78rem', fontWeight: 700 }}>
-                          {isAr ? 'إضافة للسلة' : 'Ajouter'}
-                        </span>
-                      </button>
+              {popularProducts.map((prod) => {
+                const productUrl = prod.type === 'laptop' ? `/laptop/${prod.id}` : `/piece/${prod.id}`;
+                return (
+                  <div key={prod.id} className="formation-card" style={{ borderRadius: '18px', background: 'var(--bg-card)', border: '1px solid var(--border-color)', overflow: 'hidden' }}>
+                    <Link to={productUrl} style={{ textDecoration: 'none', color: 'inherit', display: 'block' }}>
+                      <div style={{ position: 'relative', height: '180px', overflow: 'hidden', background: '#07090E' }}>
+                        <img
+                          src={prod.image}
+                          alt={prod.name}
+                          onError={(e) => { e.currentTarget.src = PRODUCT_PLACEHOLDER; }}
+                          style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                        />
+                        {prod.badge && (
+                          <span className={prod.badgeClass} style={{ position: 'absolute', top: '12px', right: '12px' }}>
+                            {prod.badge}
+                          </span>
+                        )}
+                      </div>
+                    </Link>
+                    <div style={{ padding: '20px' }}>
+                      <Link to={productUrl} style={{ textDecoration: 'none', color: 'inherit' }}>
+                        <h3 style={{ fontSize: '1.05rem', marginBottom: '6px' }}>{prod.name}</h3>
+                        <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginBottom: '16px' }}>{prod.specs}</p>
+                      </Link>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px' }}>
+                        <span style={{ fontSize: '1.1rem', fontWeight: 900, color: 'var(--bleu)' }}>{prod.price}</span>
+                        <button
+                          type="button"
+                          onClick={(e) => addToCart({
+                            id: prod.id,
+                            name: prod.name,
+                            price: prod.rawPrice,
+                            image: prod.image,
+                            maxStock: prod.stock,
+                            specs: prod.specs,
+                            type: prod.type
+                          }, e)}
+                          className="btn btn-primary btn-sm"
+                          style={{ padding: '8px 14px', borderRadius: '10px', display: 'flex', alignItems: 'center', gap: '6px' }}
+                        >
+                          <ShoppingCart size={16} />
+                          <span style={{ fontSize: '0.78rem', fontWeight: 700 }}>
+                            {tr('Ajouter', 'إضافة للسلة', 'Add')}
+                          </span>
+                        </button>
+                      </div>
                     </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
@@ -525,31 +575,52 @@ export default function HomePage() {
       <section className="section">
         <div className="container">
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '40px', alignItems: 'center' }}>
-            
-            {/* Left 3D Glowing Sphere Graphic */}
-            <div style={{ textAlign: 'center', position: 'relative' }}>
+
+            {/* Left Support / FAQ Card */}
+            <div style={{
+              background: 'var(--bg-card)',
+              border: '1px solid var(--border-color)',
+              borderRadius: '24px',
+              padding: '32px',
+              textAlign: 'center',
+              boxShadow: 'var(--shadow-lg)'
+            }}>
               <div style={{
-                width: '260px',
-                height: '260px',
-                borderRadius: '50%',
-                background: 'radial-gradient(circle at 30% 30%, #00F0FF 0%, #0057FF 60%, #07090E 100%)',
-                boxShadow: '0 0 80px rgba(0, 240, 255, 0.4)',
-                margin: '0 auto 24px',
+                width: '72px',
+                height: '72px',
+                borderRadius: '20px',
+                background: 'var(--gradient-principal)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                fontSize: '8rem',
-                color: '#FFFFFF',
-                fontWeight: 900
+                margin: '0 auto 18px',
+                boxShadow: '0 12px 28px rgba(0, 87, 255, 0.3)'
               }}>
-                ?
+                <HelpCircle size={36} color="#FFFFFF" />
               </div>
-              <h3 style={{ fontSize: '1.5rem', marginBottom: '10px' }}>
-                {isAr ? 'أسئلة مكررة؟' : 'Questions fréquentes'}
+              <h3 style={{ fontSize: '1.45rem', marginBottom: '10px', color: 'var(--text-primary)' }}>
+                {tr('Questions fréquentes', 'الأسئلة الشائعة', 'Frequently Asked Questions')}
               </h3>
-              <Link to="/contact" style={{ color: 'var(--color-accent-dynamic)', fontWeight: 700, textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                {isAr ? 'عرض جميع الأسئلة ➔' : 'Voir toutes les questions ➔'}
-              </Link>
+              <p style={{ fontSize: '0.9rem', color: 'var(--text-secondary)', lineHeight: 1.6, marginBottom: '20px' }}>
+                {tr(
+                  'Une question sur un laptop, une pièce ou votre réparation ? Notre équipe vous répond rapidement.',
+                  'هل لديك سؤال حول لابتوب أو قطعة غيار أو صيانة جهازك؟ فريقنا يجيبك بسرعة.',
+                  'Have a question about a laptop, part, or repair? Our team replies quickly.'
+                )}
+              </p>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', alignItems: 'center' }}>
+                <Link to="/contact" className="btn btn-primary btn-sm" style={{ padding: '10px 20px', borderRadius: '12px' }}>
+                  {tr('Nous contacter', 'تواصل معنا', 'Contact Us')} <ArrowRight size={14} />
+                </Link>
+                <a
+                  href={CONTACT_INFO.technique.whatsapp}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{ color: '#10B981', fontWeight: 700, fontSize: '0.86rem', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                >
+                  <MessageCircle size={15} /> {tr('WhatsApp SAV / Tech', 'واتساب الصيانة (SAV)', 'Repair WhatsApp')}
+                </a>
+              </div>
             </div>
 
             {/* Right Accordion List */}
@@ -590,22 +661,22 @@ export default function HomePage() {
       {/* ===== SECTION 6: STATS BAR ===== */}
       <section className="section" style={{ background: 'var(--bg-secondary)', padding: '50px 0' }}>
         <div className="container">
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: '20px', textAlign: 'center' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '20px', textAlign: 'center' }}>
             <div>
-              <Counter end={10000} prefix="+" />
-              <div style={{ color: 'var(--text-secondary)', fontSize: '0.88rem', marginTop: '6px' }}>{isAr ? 'زبون سعيد' : 'Clients satisfaits'}</div>
+              <Counter end={1500} prefix="+" />
+              <div style={{ color: 'var(--text-secondary)', fontSize: '0.88rem', marginTop: '6px' }}>{tr('PC assemblés & réparés', 'حاسوب تم تجميعه وصيانته', 'PCs Built & Repaired')}</div>
             </div>
             <div>
               <Counter end={5000} prefix="+" />
-              <div style={{ color: 'var(--text-secondary)', fontSize: '0.88rem', marginTop: '6px' }}>{isAr ? 'صيانة ناجحة' : 'Réparations réussies'}</div>
+              <div style={{ color: 'var(--text-secondary)', fontSize: '0.88rem', marginTop: '6px' }}>{tr('Clients servis', 'زبون تمت خدمته', 'Customers Served')}</div>
             </div>
             <div>
-              <Counter end={2000} prefix="+" />
-              <div style={{ color: 'var(--text-secondary)', fontSize: '0.88rem', marginTop: '6px' }}>{isAr ? 'منتج متوفر' : 'Produits en stock'}</div>
+              <Counter end={58} prefix="" />
+              <div style={{ color: 'var(--text-secondary)', fontSize: '0.88rem', marginTop: '6px' }}>{tr('Wilayas livrées', 'ولاية مشمولة بالتوصيل', 'Wilayas Delivered')}</div>
             </div>
             <div>
               <Counter end={98} prefix="" suffix="%" />
-              <div style={{ color: 'var(--text-secondary)', fontSize: '0.88rem', marginTop: '6px' }}>{isAr ? 'تقييم إيجابي' : 'Avis positifs'}</div>
+              <div style={{ color: 'var(--text-secondary)', fontSize: '0.88rem', marginTop: '6px' }}>{tr('Avis positifs', 'تقييم إيجابي', 'Positive Reviews')}</div>
             </div>
           </div>
         </div>
@@ -616,28 +687,29 @@ export default function HomePage() {
         <div className="container">
           <div className="nh-newsletter-box">
             <div style={{ display: 'flex', alignItems: 'center', gap: '20px' }}>
-              <div style={{ width: '56px', height: '56px', borderRadius: '16px', background: 'rgba(255, 255, 255, 0.2)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              <div style={{ width: '56px', height: '56px', borderRadius: '16px', background: 'rgba(255, 255, 255, 0.2)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
                 <Mail size={30} color="#FFFFFF" />
               </div>
               <div>
                 <h3 style={{ fontSize: '1.4rem', fontWeight: 800, color: '#FFFFFF' }}>
-                  {isAr ? 'ابقَ على اطلاع بأحدث العروض والجديد' : 'Restez informé de nos offres et nouveautés'}
+                  {tr('Restez informé de nos offres et nouveautés', 'ابقَ على اطلاع بأحدث العروض والجديد', 'Stay Updated on Deals & New Arrivals')}
                 </h3>
                 <p style={{ color: 'rgba(255, 255, 255, 0.85)', fontSize: '0.9rem', marginTop: '4px' }}>
-                  {isAr ? 'اشترك الآن في نشرتنا البريدية.' : 'Inscrivez-vous à notre newsletter.'}
+                  {tr('Inscrivez-vous à notre newsletter.', 'اشترك الآن في نشرتنا البريدية.', 'Subscribe to our newsletter.')}
                 </p>
               </div>
             </div>
 
-            <form onSubmit={handleNewsletterSubmit} style={{ display: 'flex', gap: '10px', flex: 1, width: '100%' }}>
+            <form onSubmit={handleNewsletterSubmit} style={{ display: 'flex', gap: '10px', flex: 1, width: '100%', flexWrap: 'wrap' }}>
               <input
                 type="email"
                 required
-                placeholder={isAr ? 'بريدك الإلكتروني' : 'Votre adresse email'}
+                placeholder={tr('Votre adresse email', 'بريدك الإلكتروني', 'Your email address')}
                 value={newsletterEmail}
                 onChange={e => setNewsletterEmail(e.target.value)}
                 style={{
                   flex: 1,
+                  minWidth: '200px',
                   padding: '12px 18px',
                   borderRadius: '12px',
                   border: 'none',

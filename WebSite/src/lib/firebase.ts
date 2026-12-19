@@ -84,7 +84,7 @@ export interface WebsitePiece {
 }
 
 // ============================================================
-// CACHE: Laptops & Pieces Catalog (10-minute TTL)
+// CACHE: Laptops & Pieces Catalog (30-minute TTL)
 // ============================================================
 interface CatalogCacheEntry<T> {
   data: T;
@@ -385,6 +385,8 @@ export interface TrackingDeliveryResult {
   shippingType?: string;
   status: 'pending' | 'confirmed' | 'shipping' | 'delivered' | 'cancelled' | string;
   statusLabel: string;
+  statusLabelAr?: string;
+  statusLabelEn?: string;
   statusColor: string;
   dateStr: string;
   history?: TrackingHistoryItem[];
@@ -430,16 +432,16 @@ export async function trackDeliveryPackage(code: string, phone: string): Promise
         }
 
         const rawStatus = data.status || 'pending';
-        const statusMap: Record<string, { fr: string; ar: string; color: string }> = {
-          pending: { fr: 'Commande reçue — En cours de préparation par l\'équipe NH TECH', ar: 'تم استلام الطلب — تجهيز الطرد', color: '#F59E0B' },
-          confirmed: { fr: 'Commande confirmée — En cours d\'emballage & prêt pour expédition', ar: 'تم تأكيد الطلب — قيد التغليف', color: '#3B82F6' },
-          shipping: { fr: 'En cours de livraison avec le livreur / transporteur', ar: 'قيد التوصيل مع الموزع', color: '#00F0FF' },
-          delivered: { fr: 'Colis livré avec succès à destination', ar: 'تم تسليم الطرد بنجاح', color: '#10B981' },
-          cancelled: { fr: 'Commande annulée', ar: 'طلب ملغى', color: '#EF4444' },
-          returned: { fr: 'Commande retournée / remboursée', ar: 'طلب مسترجَع', color: '#EF4444' },
+        const statusMap: Record<string, { fr: string; ar: string; en: string; color: string }> = {
+          pending: { fr: 'Commande reçue — En cours de préparation par l\'équipe NH TECH', ar: 'تم استلام الطلب — تجهيز الطرد', en: 'Order received — Being prepared by NH TECH', color: '#F59E0B' },
+          confirmed: { fr: 'Commande confirmée — En cours d\'emballage & prêt pour expédition', ar: 'تم تأكيد الطلب — قيد التغليف', en: 'Order confirmed — Packing & ready to ship', color: '#3B82F6' },
+          shipping: { fr: 'En cours de livraison avec le livreur / transporteur', ar: 'قيد التوصيل مع الموزع', en: 'Out for delivery with carrier', color: '#00F0FF' },
+          delivered: { fr: 'Colis livré avec succès à destination', ar: 'تم تسليم الطرد بنجاح', en: 'Package successfully delivered', color: '#10B981' },
+          cancelled: { fr: 'Commande annulée', ar: 'طلب ملغى', en: 'Order cancelled', color: '#EF4444' },
+          returned: { fr: 'Commande retournée / remboursée', ar: 'طلب مسترجَع', en: 'Order returned / refunded', color: '#EF4444' },
         };
 
-        const statusInfo = statusMap[rawStatus] || { fr: 'En cours de traitement', ar: 'قيد المعالجة', color: '#3B82F6' };
+        const statusInfo = statusMap[rawStatus] || { fr: 'En cours de traitement', ar: 'قيد المعالجة', en: 'In progress', color: '#3B82F6' };
         const orderDate = data.dateStr || new Date().toLocaleDateString('fr-FR');
         const orderTime = data.timeStr || '10:00';
 
@@ -501,6 +503,8 @@ export async function trackDeliveryPackage(code: string, phone: string): Promise
           shippingType: data.shippingType || 'Livraison à Domicile',
           status: rawStatus,
           statusLabel: statusInfo.fr,
+          statusLabelAr: statusInfo.ar,
+          statusLabelEn: statusInfo.en,
           statusColor: statusInfo.color,
           dateStr: orderDate,
           history: historyList,
@@ -565,6 +569,7 @@ export interface TrackingRepairResult {
   status: string;
   statusLabel: string;
   statusLabelAr?: string;
+  statusLabelEn?: string;
   statusColor: string;
   deviceBrand: string;
   deviceModel: string;
@@ -575,19 +580,19 @@ export interface TrackingRepairResult {
   customerName: string;
 }
 
-const REPAIR_STATUS_MAP: Record<string, { fr: string; ar: string; color: string }> = {
-  deposited:        { fr: 'Appareil reçu — En attente de diagnostic', ar: 'تم استلام الجهاز — في انتظار التشخيص', color: '#3B82F6' },
-  diagnosing:       { fr: 'Diagnostic en cours', ar: 'جارٍ التشخيص', color: '#F59E0B' },
-  waiting_approval: { fr: 'Devis envoyé — En attente de votre accord', ar: 'تم إرسال التسعيرة — في انتظار موافقتكم', color: '#EA580C' },
-  approved:         { fr: 'Devis approuvé — Réparation planifiée', ar: 'تمت الموافقة — الإصلاح مبرمج', color: '#16A34A' },
-  repairing:        { fr: 'Réparation en cours', ar: 'جارٍ الإصلاح', color: '#3B82F6' },
-  waiting_parts:    { fr: 'En attente de pièces de rechange', ar: 'في انتظار قطع الغيار', color: '#F59E0B' },
-  completed:        { fr: 'Réparation terminée — Prêt à récupérer', ar: 'تم الإصلاح — جاهز للاستلام', color: '#16A34A' },
-  notified:         { fr: 'Réparation terminée — Vous avez été contacté', ar: 'تم الإصلاح — تم الاتصال بكم', color: '#059669' },
-  picked_up:        { fr: 'Appareil remis au client', ar: 'تم تسليم الجهاز', color: '#64748B' },
-  unreachable:      { fr: 'Réparation terminée — Veuillez nous contacter', ar: 'تم الإصلاح — يرجى الاتصال بنا', color: '#EF4444' },
-  out_of_service:   { fr: 'Appareil Hors Service (Non réparable)', ar: 'الجهاز خارج الخدمة (غير قابل للإصلاح)', color: '#EF4444' },
-  cancelled:        { fr: 'Dossier annulé', ar: 'ملف ملغى', color: '#475569' },
+const REPAIR_STATUS_MAP: Record<string, { fr: string; ar: string; en: string; color: string }> = {
+  deposited:        { fr: 'Appareil reçu — En attente de diagnostic', ar: 'تم استلام الجهاز — في انتظار التشخيص', en: 'Device received — Pending diagnostics', color: '#3B82F6' },
+  diagnosing:       { fr: 'Diagnostic en cours', ar: 'جارٍ التشخيص', en: 'Diagnostics in progress', color: '#F59E0B' },
+  waiting_approval: { fr: 'Devis envoyé — En attente de votre accord', ar: 'تم إرسال التسعيرة — في انتظار موافقتكم', en: 'Quote sent — Awaiting your approval', color: '#EA580C' },
+  approved:         { fr: 'Devis approuvé — Réparation planifiée', ar: 'تمت الموافقة — الإصلاح مبرمج', en: 'Quote approved — Repair scheduled', color: '#16A34A' },
+  repairing:        { fr: 'Réparation en cours', ar: 'جارٍ الإصلاح', en: 'Repair in progress', color: '#3B82F6' },
+  waiting_parts:    { fr: 'En attente de pièces de rechange', ar: 'في انتظار قطع الغيار', en: 'Waiting for spare parts', color: '#F59E0B' },
+  completed:        { fr: 'Réparation terminée — Prêt à récupérer', ar: 'تم الإصلاح — جاهز للاستلام', en: 'Repair completed — Ready for pickup', color: '#16A34A' },
+  notified:         { fr: 'Réparation terminée — Vous avez été contacté', ar: 'تم الإصلاح — تم الاتصال بكم', en: 'Repair completed — You have been notified', color: '#059669' },
+  picked_up:        { fr: 'Appareil remis au client', ar: 'تم تسليم الجهاز', en: 'Device picked up by customer', color: '#64748B' },
+  unreachable:      { fr: 'Réparation terminée — Veuillez nous contacter', ar: 'تم الإصلاح — يرجى الاتصال بنا', en: 'Repair completed — Please contact us', color: '#EF4444' },
+  out_of_service:   { fr: 'Appareil Hors Service (Non réparable)', ar: 'الجهاز خارج الخدمة (غير قابل للإصلاح)', en: 'Device out of service (Unrepairable)', color: '#EF4444' },
+  cancelled:        { fr: 'Dossier annulé', ar: 'ملف ملغى', en: 'Dossier cancelled', color: '#475569' },
 };
 
 export async function trackRepair(code: string, phone: string): Promise<TrackingRepairResult | null> {
@@ -612,13 +617,14 @@ export async function trackRepair(code: string, phone: string): Promise<Tracking
         }
 
         const rawStatus = data.status || 'deposited';
-        const statusInfo = REPAIR_STATUS_MAP[rawStatus] || { fr: 'En cours de traitement', ar: 'قيد المعالجة', color: '#3B82F6' };
+        const statusInfo = REPAIR_STATUS_MAP[rawStatus] || { fr: 'En cours de traitement', ar: 'قيد المعالجة', en: 'In progress', color: '#3B82F6' };
 
         return {
           id: data.id || directSnap.id,
           status: rawStatus,
           statusLabel: statusInfo.fr,
           statusLabelAr: statusInfo.ar,
+          statusLabelEn: statusInfo.en,
           statusColor: statusInfo.color,
           deviceBrand: data.deviceBrand || '',
           deviceModel: data.deviceModel || '',

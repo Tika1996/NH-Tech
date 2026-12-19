@@ -4,58 +4,71 @@ import { useLanguage } from '../lib/i18n';
 import { useCart } from '../lib/CartContext';
 import { getPublishedPieces, submitWebOrder, type WebsitePiece } from '../lib/firebase';
 import { formatImageUrl } from '../lib/imageUtils';
+import { ALGERIA_WILAYAS } from '../lib/wilayas';
 import {
   Cpu, ShoppingCart, ArrowLeft, CheckCircle, Phone, User,
   MapPin, MessageSquare, Loader2, Share2, Tag, Shield,
-  GitCompare, Heart, Zap, CreditCard, Headphones, Truck, RotateCcw, Video, Image as ImageIcon, Maximize2, AlertCircle
+  Zap, CreditCard, Headphones, Truck, Maximize2, AlertCircle, X, ChevronLeft, ChevronRight, Video
 } from 'lucide-react';
+
+const PRODUCT_PLACEHOLDER = './assets/placeholder-product.svg';
 
 export default function PieceDetailPage() {
   const { id } = useParams<{ id: string }>();
-  const { t, lang } = useLanguage();
+  const { lang } = useLanguage();
   const { addToCart } = useCart();
   const isAr = lang === 'ar';
+  const isEn = lang === 'en';
+  const tr = (fr: string, ar: string, en: string) => (isAr ? ar : isEn ? en : fr);
 
   const [piece, setPiece] = useState<WebsitePiece | null>(null);
   const [loading, setLoading] = useState(true);
   const [copiedLink, setCopiedLink] = useState(false);
   const [activeImageIndex, setActiveImageIndex] = useState(0);
-  const [isFavorite, setIsFavorite] = useState(false);
+  const [lightboxOpen, setLightboxOpen] = useState(false);
 
   // Order form state
-  const [orderForm, setOrderForm] = useState({ name: '', phone: '', email: '', address: '', notes: '' });
+  const [orderForm, setOrderForm] = useState({ name: '', phone: '', email: '', wilaya: '16 - Alger', address: '', notes: '' });
+  const [orderQuantity, setOrderQuantity] = useState(1);
+  const [orderError, setOrderError] = useState<string | null>(null);
   const [orderSubmitting, setOrderSubmitting] = useState(false);
   const [orderSuccess, setOrderSuccess] = useState<string | null>(null);
 
   useEffect(() => {
     if (!id) return;
     setLoading(true);
+    setPiece(null);
+    setActiveImageIndex(0);
     getPublishedPieces()
       .then(data => {
         const cleanId = id.trim().toLowerCase();
         const match = data.find(p => p.id.trim().toLowerCase() === cleanId);
-        if (match) {
-          setPiece(match);
-        } else if (data.length > 0) {
-          setPiece(data[0]);
-        }
+        setPiece(match || null);
       })
       .catch(err => console.error('[PIECE DETAIL] Error:', err))
       .finally(() => setLoading(false));
   }, [id]);
 
+  useEffect(() => {
+    if (piece?.name) {
+      document.title = `${piece.name} — NH TECH`;
+    }
+  }, [piece?.name]);
+
+  useEffect(() => {
+    if (!lightboxOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setLightboxOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [lightboxOpen]);
+
   const handleCopyLink = () => {
-    const origin = window.location.origin.includes('localhost')
-      ? 'http://localhost:5174'
-      : 'https://nhtech-dz.web.app';
-    const fullUrl = `${origin}/piece/${piece?.id || id}`;
-    navigator.clipboard.writeText(fullUrl);
+    navigator.clipboard.writeText(window.location.href).catch(() => {});
     setCopiedLink(true);
     setTimeout(() => setCopiedLink(false), 2500);
   };
-
-  const [orderQuantity, setOrderQuantity] = useState(1);
-  const [orderError, setOrderError] = useState<string | null>(null);
 
   const handleOrder = async () => {
     setOrderError(null);
@@ -63,17 +76,20 @@ export default function PieceDetailPage() {
 
     const availableStock = piece.stock ?? 0;
     if (availableStock <= 0) {
-      setOrderError(isAr ? 'هذا المنتج غير متوفر في المخزون حالياً' : 'Désolé, cette pièce est actuellement en rupture de stock.');
+      setOrderError(tr('Désolé, cette pièce est actuellement en rupture de stock.', 'هذا المنتج غير متوفر في المخزون حالياً', 'Sorry, this part is currently out of stock.'));
       return;
     }
 
     if (orderQuantity > availableStock) {
-      setOrderError(isAr ? `الكمية المتوفرة في المخزون هي ${availableStock} فقط` : `Désolé, la quantité disponible en stock est de ${availableStock} pièce(s) maximum.`);
+      setOrderError(tr(`Désolé, la quantité disponible en stock est de ${availableStock} pièce(s) maximum.`, `الكمية المتوفرة في المخزون هي ${availableStock} فقط`, `Maximum available stock is ${availableStock} unit(s).`));
       return;
     }
 
     setOrderSubmitting(true);
     try {
+      const fullAddress = orderForm.address.trim()
+        ? `${orderForm.wilaya} - ${orderForm.address.trim()}`
+        : orderForm.wilaya;
       const orderId = await submitWebOrder({
         productId: piece.id,
         productName: piece.name,
@@ -83,20 +99,19 @@ export default function PieceDetailPage() {
         customerName: orderForm.name,
         customerPhone: orderForm.phone,
         customerEmail: orderForm.email || undefined,
-        customerAddress: orderForm.address || undefined,
+        customerAddress: fullAddress,
         notes: orderForm.notes || undefined,
       });
       setOrderSuccess(orderId);
     } catch (err: any) {
       console.error('Order error:', err);
-      setOrderError(err.message || (isAr ? 'حدث خطأ أثناء الطلب' : 'Erreur lors de la réservation'));
+      setOrderError(err?.message || tr('Erreur lors de la réservation', 'حدث خطأ أثناء الطلب', 'Error submitting order'));
     } finally {
       setOrderSubmitting(false);
     }
   };
 
-  const mainImg = formatImageUrl(piece?.image) || 'https://images.unsplash.com/photo-1591488320449-011701bb6704?w=600';
-  // Use real gallery images if uploaded from app, otherwise fallback
+  const mainImg = formatImageUrl(piece?.image) || PRODUCT_PLACEHOLDER;
   const imagesGallery = Array.from(new Set([
     mainImg,
     ...(piece?.galleryImages || []).map(img => formatImageUrl(img))
@@ -106,20 +121,20 @@ export default function PieceDetailPage() {
     return (
       <div style={{ minHeight: '70vh', display: 'flex', alignItems: 'center', justifyContent: 'center', flexDirection: 'column', color: 'var(--text-secondary)' }}>
         <Loader2 size={42} style={{ animation: 'spin 1s linear infinite' }} />
-        <p style={{ marginTop: '16px', fontWeight: 600 }}>{isAr ? 'جاري تحميل تفاصيل القطعة...' : 'Chargement de la pièce...'}</p>
+        <p style={{ marginTop: '16px', fontWeight: 600 }}>{tr('Chargement de la pièce...', 'جاري تحميل تفاصيل القطعة...', 'Loading part details...')}</p>
       </div>
     );
   }
 
   if (!piece) {
     return (
-      <div style={{ minHeight: '60vh', padding: '80px 20px', textAlign: 'center', color: 'var(--text-secondary)' }}>
+      <div style={{ minHeight: '60vh', padding: '120px 20px 80px', textAlign: 'center', color: 'var(--text-secondary)' }}>
         <Cpu size={64} style={{ opacity: 0.3, marginBottom: '20px' }} />
-        <h2>{isAr ? 'القطعة غير متوفرة' : 'Pièce introuvable'}</h2>
-        <p style={{ marginTop: '8px' }}>{isAr ? 'الرابط الذي قمت بفتحه قد يكون غير متاح أو تم نقله' : 'La pièce demandée n\'existe pas ou a été déplacée.'}</p>
+        <h2>{tr('Pièce introuvable', 'القطعة غير متوفرة', 'Part not found')}</h2>
+        <p style={{ marginTop: '8px' }}>{tr('La pièce demandée n\'existe pas ou a été retirée du catalogue.', 'الرابط الذي قمت بفتحه غير متاح أو تم حذف القطعة.', 'The requested part does not exist or has been removed.')}</p>
         <Link to="/vente-pieces" className="btn btn-primary" style={{ marginTop: '24px', display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
           <ArrowLeft size={16} />
-          <span>{isAr ? 'العودة إلى قائمة القطع' : 'Retour au catalogue Pièces'}</span>
+          <span>{tr('Retour au catalogue Pièces', 'العودة إلى قائمة القطع', 'Back to Parts')}</span>
         </Link>
       </div>
     );
@@ -128,13 +143,14 @@ export default function PieceDetailPage() {
   return (
     <div className="product-detail-page-container animate-fade-in" style={{ padding: '110px 24px 80px', maxWidth: '1280px', margin: '0 auto' }}>
       {/* Top Header Bar */}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '28px' }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '28px', gap: '12px', flexWrap: 'wrap' }}>
         <Link to="/vente-pieces" style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', color: 'var(--text-secondary)', textDecoration: 'none', fontWeight: 700, fontSize: '0.9rem' }}>
           <ArrowLeft size={16} />
-          <span>{isAr ? 'العودة إلى Vente Pièces' : 'Retour aux Pièces Détachées'}</span>
+          <span>{tr('Retour aux Pièces Détachées', 'العودة إلى قطع الغيار', 'Back to Spare Parts')}</span>
         </Link>
 
         <button
+          type="button"
           onClick={handleCopyLink}
           style={{
             display: 'inline-flex',
@@ -152,178 +168,181 @@ export default function PieceDetailPage() {
           }}
         >
           {copiedLink ? <CheckCircle size={15} /> : <Share2 size={15} />}
-          <span>{copiedLink ? (isAr ? 'تم نسخ الرابط!' : 'Lien copié !') : (isAr ? 'نسخ رابط الصفحة' : 'Copier le lien direct')}</span>
+          <span>{copiedLink ? tr('Lien copié !', 'تم نسخ الرابط!', 'Link copied!') : tr('Copier le lien direct', 'نسخ رابط الصفحة', 'Copy direct link')}</span>
         </button>
       </div>
 
-      {/* Main 2-Column Section (Responsive) */}
+      {/* Main 2-Column Section */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '32px', alignItems: 'start', marginBottom: '40px' }}>
 
-        {/* LEFT COLUMN: Gallery & Specifications */}
+        {/* LEFT COLUMN: Gallery & Details */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '28px' }}>
-          
-          {/* Gallery Card */}
-          <div style={{ background: 'var(--bg-card, #fff)', borderRadius: '24px', padding: '24px', border: '1px solid var(--border-color, #e2e8f0)', boxShadow: '0 8px 30px rgba(0,0,0,0.04)', position: 'relative' }}>
-            <div style={{ display: 'flex', gap: '16px' }}>
-              {/* Left Thumbnails */}
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                {imagesGallery.map((img, idx) => (
-                  <button
-                    key={idx}
-                    onClick={() => setActiveImageIndex(idx)}
-                    style={{
-                      width: '64px',
-                      height: '64px',
-                      borderRadius: '12px',
-                      border: `2px solid ${activeImageIndex === idx ? '#1E60FF' : 'var(--border-color, #e2e8f0)'}`,
-                      padding: '4px',
-                      background: 'var(--bg-tertiary, #f8fafc)',
-                      cursor: 'pointer',
-                      overflow: 'hidden',
-                      transition: 'all 0.2s ease'
-                    }}
-                  >
-                    <img src={img} alt="thumbnail" style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
-                  </button>
-                ))}
-              </div>
 
-              {/* Main Showcase */}
-              <div style={{ flex: 1, height: '360px', borderRadius: '18px', background: 'var(--bg-tertiary, #f8fafc)', position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '20px' }}>
+          <div style={{ background: 'var(--bg-card, #fff)', borderRadius: '24px', padding: '24px', border: '1px solid var(--border-color, #e2e8f0)', boxShadow: '0 8px 30px rgba(0,0,0,0.04)' }}>
+            <div style={{ display: 'flex', gap: '16px', flexDirection: imagesGallery.length > 1 ? 'row' : 'column' }}>
+              {imagesGallery.length > 1 && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                  {imagesGallery.map((img, idx) => (
+                    <button
+                      key={idx}
+                      type="button"
+                      onClick={() => setActiveImageIndex(idx)}
+                      style={{
+                        width: '64px',
+                        height: '64px',
+                        borderRadius: '12px',
+                        border: `2px solid ${activeImageIndex === idx ? '#1E60FF' : 'var(--border-color, #e2e8f0)'}`,
+                        padding: '4px',
+                        background: 'var(--bg-tertiary, #f8fafc)',
+                        cursor: 'pointer',
+                        overflow: 'hidden'
+                      }}
+                    >
+                      <img src={img} alt={`${piece.name} ${idx + 1}`} onError={(e) => { e.currentTarget.src = PRODUCT_PLACEHOLDER; }} style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              <div
+                onClick={() => setLightboxOpen(true)}
+                style={{ flex: 1, height: '360px', borderRadius: '18px', background: 'var(--bg-tertiary, #f8fafc)', position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '20px', cursor: 'zoom-in' }}
+              >
                 <img
                   src={imagesGallery[activeImageIndex]}
                   alt={piece.name}
+                  onError={(e) => { e.currentTarget.src = PRODUCT_PLACEHOLDER; }}
                   style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }}
                 />
 
-                {/* Category Badge Top Right */}
                 <span style={{ position: 'absolute', top: '16px', right: '16px', background: '#1E60FF', color: '#FFFFFF', padding: '5px 16px', borderRadius: '20px', fontWeight: 800, fontSize: '0.8rem', boxShadow: '0 4px 12px rgba(30,96,255,0.3)' }}>
                   {piece.categoryLabel || piece.category}
                 </span>
 
-                {/* Controls */}
-                <div style={{ position: 'absolute', bottom: '16px', display: 'flex', gap: '8px', background: 'var(--bg-header)', backdropFilter: 'blur(8px)', padding: '6px 12px', borderRadius: '20px', border: '1px solid var(--border-color)' }}>
-                  <button style={{ border: 'none', background: 'transparent', cursor: 'pointer', fontSize: '0.78rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '5px', color: 'var(--text-primary)' }}>
-                    <ImageIcon size={13} /> Galerie HD
-                  </button>
-                  <span style={{ opacity: 0.3 }}>|</span>
-                  <button style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: 'var(--text-primary)' }}>
-                    <Maximize2 size={13} />
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  style={{ position: 'absolute', bottom: '16px', display: 'flex', gap: '8px', background: 'var(--bg-header)', backdropFilter: 'blur(8px)', padding: '6px 12px', borderRadius: '20px', border: '1px solid var(--border-color)' }}
+                >
+                  {piece.videoUrl && (
+                    <>
+                      <a
+                        href={piece.videoUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        style={{ textDecoration: 'none', fontSize: '0.78rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '5px', color: '#1E60FF' }}
+                      >
+                        <Video size={13} /> {tr('Vidéo', 'فيديو', 'Video')}
+                      </a>
+                      <span style={{ opacity: 0.3 }}>|</span>
+                    </>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setLightboxOpen(true)}
+                    style={{ border: 'none', background: 'transparent', cursor: 'pointer', fontSize: '0.78rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '5px', color: 'var(--text-primary)' }}
+                  >
+                    <Maximize2 size={13} /> {tr('Agrandir', 'تكبير', 'Zoom')}
                   </button>
                 </div>
               </div>
             </div>
           </div>
 
-          {/* Full Technical Specifications Grid */}
           <div style={{ background: 'var(--bg-card, #fff)', borderRadius: '24px', padding: '24px', border: '1px solid var(--border-color, #e2e8f0)', boxShadow: '0 8px 30px rgba(0,0,0,0.04)' }}>
             <h3 style={{ fontSize: '1.05rem', fontWeight: 800, color: 'var(--text-primary)', marginBottom: '18px', display: 'flex', alignItems: 'center', gap: '10px' }}>
               <span style={{ padding: '8px', borderRadius: '10px', background: 'rgba(30,96,255,0.08)', color: '#1E60FF', display: 'inline-flex' }}>
                 <Cpu size={18} />
               </span>
-              <span>{isAr ? 'المواصفات والتفاصيل' : 'Détails & Spécifications'}</span>
+              <span>{tr('Détails & Spécifications', 'المواصفات والتفاصيل', 'Details & Specifications')}</span>
             </h3>
 
             {piece.ref && (
               <div style={{ fontSize: '0.88rem', color: 'var(--text-secondary)', marginBottom: '12px' }}>
-                Référence Officielle : <strong style={{ color: 'var(--text-primary)' }}>{piece.ref}</strong>
+                {tr('Référence officielle :', 'المرجع الرسمي:', 'Official reference:')} <strong style={{ color: 'var(--text-primary)' }}>{piece.ref}</strong>
               </div>
             )}
 
             <p className="nh-desc-block">
-              {piece.specsShort || 'Pièce détachée certifiée origine NH TECH. Performance optimale et compatibilité garantie.'}
+              {piece.specsShort || tr(
+                'Pièce détachée vérifiée en atelier NH TECH. Compatibilité et qualité contrôlées.',
+                'قطعة غيار مفحوصة في ورشة NH TECH. الجودة والتوافق مضمونان.',
+                'Spare part tested at NH TECH Workshop. Verified compatibility and quality.'
+              )}
             </p>
           </div>
 
-          {/* Inclus dans la boîte */}
           <div style={{ background: 'var(--bg-card, #fff)', borderRadius: '24px', padding: '20px 24px', border: '1px solid var(--border-color, #e2e8f0)', boxShadow: '0 8px 30px rgba(0,0,0,0.04)' }}>
             <h4 style={{ fontSize: '0.92rem', fontWeight: 800, color: 'var(--text-primary)', marginBottom: '14px' }}>
-              📦 Inclus dans le colis
+              {tr('Garanties NH TECH incluses', 'ضمانات NH TECH المرفقة', 'Included NH TECH Guarantees')}
             </h4>
             <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-              <span className="nh-spec-badge">⚡ Pièce détachée testée</span>
-              <span className="nh-spec-badge">🛡️ Emballage anti-statique sécurisé</span>
-              <span className="nh-spec-badge">📄 Facture et garantie</span>
+              <span className="nh-spec-badge">{tr('Pièce détachée testée', 'قطعة غيار مفحوصة', 'Tested spare part')}</span>
+              <span className="nh-spec-badge">{tr('Emballage anti-statique sécurisé', 'تغليف مضاد للكهرباء الساكنة', 'Anti-static packaging')}</span>
+              <span className="nh-spec-badge">{tr('Facture & garantie', 'فاتورة وضمان', 'Invoice & warranty')}</span>
             </div>
           </div>
         </div>
 
-        {/* RIGHT COLUMN: Product Info & Order Form */}
+        {/* RIGHT COLUMN: Info & Order Form */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-          
-          {/* Title & Brand Header */}
-          <div>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <span style={{ fontSize: '0.85rem', fontWeight: 800, color: '#1E60FF', background: 'rgba(30,96,255,0.08)', padding: '4px 12px', borderRadius: '12px' }}>
-                  <Tag size={12} style={{ display: 'inline', margin: '0 4px 2px 0' }} />
-                  {piece.categoryLabel || piece.category}
-                </span>
-                {piece.brand && <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', fontWeight: 700 }}>• {piece.brand}</span>}
-              </div>
 
-              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                <button style={{ border: 'none', background: 'transparent', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '5px', fontSize: '0.82rem', color: 'var(--text-secondary)', fontWeight: 600 }}>
-                  <GitCompare size={14} /> Comparer
-                </button>
-                <button
-                  onClick={() => setIsFavorite(!isFavorite)}
-                  style={{ border: 'none', background: 'transparent', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '5px', fontSize: '0.82rem', color: isFavorite ? '#EF4444' : 'var(--text-secondary)', fontWeight: 600 }}
-                >
-                  <Heart size={14} fill={isFavorite ? '#EF4444' : 'none'} /> Favoris
-                </button>
-              </div>
+          <div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px', flexWrap: 'wrap' }}>
+              <span style={{ fontSize: '0.85rem', fontWeight: 800, color: '#1E60FF', background: 'rgba(30,96,255,0.08)', padding: '4px 12px', borderRadius: '12px', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                <Tag size={12} />
+                {piece.categoryLabel || piece.category}
+              </span>
+              {piece.brand && <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', fontWeight: 700 }}>• {piece.brand}</span>}
             </div>
 
             <h1 style={{ fontSize: '2.1rem', fontWeight: 900, color: 'var(--text-primary)', margin: '4px 0 6px', letterSpacing: '-0.02em', lineHeight: 1.2 }}>
               {piece.name}
             </h1>
             <p style={{ fontSize: '0.92rem', color: 'var(--text-secondary)', margin: 0 }}>
-              Pièce de rechange authentique NH TECH. Qualité contrôlée en atelier.
+              {tr('Pièce authentique NH TECH. Qualité contrôlée en atelier.', 'قطعة غيار أصلية NH TECH. جودة مفحوصة في الورشة.', 'Genuine NH TECH part. Quality checked in our workshop.')}
             </p>
           </div>
 
-          {/* Price & Stock Row */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flexWrap: 'wrap' }}>
             <div style={{ fontSize: '2.2rem', fontWeight: 900, color: '#1E60FF' }}>
               {piece.price?.toLocaleString()} DZD
             </div>
 
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '6px 14px', borderRadius: '20px', background: 'rgba(16, 185, 129, 0.12)', color: '#10B981', fontWeight: 700, fontSize: '0.85rem' }}>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '6px 14px', borderRadius: '20px', background: piece.stock > 0 ? 'rgba(16, 185, 129, 0.12)' : 'rgba(239, 68, 68, 0.12)', color: piece.stock > 0 ? '#10B981' : '#EF4444', fontWeight: 700, fontSize: '0.85rem' }}>
               <CheckCircle size={14} />
-              <span>{piece.stock > 0 ? `En stock (${piece.stock} unités)` : 'Rupture de stock'}</span>
+              <span>{piece.stock > 0 ? tr(`En stock (${piece.stock} unités)`, `متوفر (${piece.stock} قطعة)`, `In stock (${piece.stock} units)`) : tr('Rupture de stock', 'نفذت الكمية', 'Out of stock')}</span>
             </span>
           </div>
 
-          {/* Primary CTA Buttons */}
+          {/* Primary CTAs */}
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
             <button
               className="btn btn-secondary"
-              style={{ justifyContent: 'center', height: '52px', borderRadius: '14px', fontWeight: 800, fontSize: '0.98rem', border: '1.5px solid var(--border-color, #e2e8f0)', background: 'var(--bg-card, #fff)' }}
+              style={{ justifyContent: 'center', height: '52px', borderRadius: '14px', fontWeight: 800, fontSize: '0.96rem', border: '1.5px solid var(--border-color, #e2e8f0)', background: 'var(--bg-card, #fff)' }}
               onClick={(e) => {
                 addToCart({
                   id: piece.id,
                   name: piece.name,
                   price: piece.price,
-                  image: piece.image,
+                  image: mainImg,
                   maxStock: piece.stock,
                   specs: [piece.brand, piece.ref].filter(Boolean).join(' • '),
                   type: 'piece'
                 }, e);
               }}
             >
-              <ShoppingCart size={18} /> {isAr ? 'إضافة للسلة' : 'Ajouter au panier'}
+              <ShoppingCart size={18} /> {tr('Ajouter au panier', 'إضافة للسلة', 'Add to cart')}
             </button>
 
             <button
               className="btn btn-primary"
-              style={{ justifyContent: 'center', height: '52px', borderRadius: '14px', fontWeight: 800, fontSize: '0.98rem', background: '#1E60FF', boxShadow: '0 6px 20px rgba(30,96,255,0.35)' }}
+              style={{ justifyContent: 'center', height: '52px', borderRadius: '14px', fontWeight: 800, fontSize: '0.96rem', background: '#1E60FF', boxShadow: '0 6px 20px rgba(30,96,255,0.35)' }}
               onClick={() => {
                 const formEl = document.getElementById('order-checkout-card');
                 if (formEl) formEl.scrollIntoView({ behavior: 'smooth' });
               }}
             >
-              <Zap size={18} /> {isAr ? 'شراء مباشر' : 'Acheter directement'}
+              <Zap size={18} /> {tr('Acheter directement', 'شراء مباشر', 'Buy now')}
             </button>
           </div>
 
@@ -332,20 +351,17 @@ export default function PieceDetailPage() {
             {orderSuccess ? (
               <div style={{ textAlign: 'center', padding: '24px 0' }}>
                 <CheckCircle size={56} color="#10b981" style={{ marginBottom: '14px' }} />
-                <h3 style={{ fontSize: '1.35rem', fontWeight: 900 }}>{isAr ? 'تم إرسال طلبك بنجاح!' : 'Commande envoyée avec succès !'}</h3>
-                <p style={{ color: 'var(--text-secondary)', margin: '10px 0' }}>{isAr ? 'رقم الطلب الخاص بك:' : 'N° de suivi de commande :'} <strong>{orderSuccess}</strong></p>
-                <p style={{ color: 'var(--text-secondary)', fontSize: '0.88rem' }}>{isAr ? 'سيتم التواصل معك هاتفياً لتأكيد الشحن' : 'Notre équipe vous contactera par téléphone sous peu pour valider l\'expédition.'}</p>
+                <h3 style={{ fontSize: '1.35rem', fontWeight: 900 }}>{tr('Commande envoyée avec succès !', 'تم إرسال طلبك بنجاح!', 'Order placed successfully!')}</h3>
+                <p style={{ color: 'var(--text-secondary)', margin: '10px 0' }}>{tr('N° de suivi de commande :', 'رقم الطلب الخاص بك:', 'Order tracking ID:')} <strong>{orderSuccess}</strong></p>
+                <p style={{ color: 'var(--text-secondary)', fontSize: '0.88rem' }}>{tr('Notre équipe vous contactera par téléphone sous peu pour valider l\'expédition.', 'سيتم التواصل معك هاتفياً لتأكيد الشحن.', 'Our team will call you shortly to confirm shipping.')}</p>
               </div>
             ) : (
               <>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '4px' }}>
-                  <span style={{ fontSize: '1.2rem' }}>📦</span>
-                  <h3 style={{ fontSize: '1.1rem', fontWeight: 900, color: 'var(--text-primary)', margin: 0 }}>
-                    {isAr ? 'طلب هذه القطعة' : 'Commander cette Pièce'}
-                  </h3>
-                </div>
+                <h3 style={{ fontSize: '1.1rem', fontWeight: 900, color: 'var(--text-primary)', margin: '0 0 4px' }}>
+                  {tr('Commander cette Pièce', 'طلب هذه القطعة', 'Order This Part')}
+                </h3>
                 <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', marginBottom: '20px' }}>
-                  {isAr ? 'أدخل معلوماتك للتوصيل إلى منزلك في الجزائر' : 'Remplissez vos informations pour la livraison à domicile.'}
+                  {tr('Remplissez vos informations pour la livraison dans les 58 wilayas.', 'أدخل معلوماتك للتوصيل إلى جميع الولايات.', 'Enter your details for delivery across all 58 wilayas.')}
                 </p>
 
                 {orderError && (
@@ -356,40 +372,38 @@ export default function PieceDetailPage() {
                 )}
 
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-                  {/* Name & Phone Row */}
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: '12px' }}>
                     <div>
                       <label style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '6px' }}>
-                        <User size={13} /> {isAr ? 'الاسم الكامل *' : 'Nom & Prénom *'}
+                        <User size={13} /> {tr('Nom & Prénom *', 'الاسم الكامل *', 'Full Name *')}
                       </label>
                       <input
                         type="text"
                         value={orderForm.name}
                         onChange={e => setOrderForm(p => ({ ...p, name: e.target.value }))}
-                        placeholder="Ex : Mohamed Ahmed"
+                        placeholder={tr('Ex : Karim Benali', 'مثال: كريم بن علي', 'e.g. Karim Benali')}
                         style={{ width: '100%', padding: '11px 14px', borderRadius: '12px', border: '1.5px solid var(--border-input)', background: 'var(--bg-tertiary)', color: 'var(--text-primary)', fontSize: '0.9rem', outline: 'none' }}
                       />
                     </div>
 
                     <div>
                       <label style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '6px' }}>
-                        <Phone size={13} /> {isAr ? 'رقم الهاتف *' : 'Téléphone *'}
+                        <Phone size={13} /> {tr('Téléphone *', 'رقم الهاتف *', 'Phone *')}
                       </label>
                       <input
                         type="tel"
                         value={orderForm.phone}
                         onChange={e => setOrderForm(p => ({ ...p, phone: e.target.value }))}
-                        placeholder="Ex : 0550 12 34 56"
+                        placeholder="0550 12 34 56"
                         style={{ width: '100%', padding: '11px 14px', borderRadius: '12px', border: '1.5px solid var(--border-input)', background: 'var(--bg-tertiary)', color: 'var(--text-primary)', fontSize: '0.9rem', outline: 'none' }}
                       />
                     </div>
                   </div>
 
-                  {/* Quantity & Address Row */}
-                  <div style={{ display: 'grid', gridTemplateColumns: '120px 1fr', gap: '12px' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: '110px 1fr', gap: '12px' }}>
                     <div>
                       <label style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '6px' }}>
-                        <ShoppingCart size={13} /> {isAr ? 'الكمية *' : 'Quantité *'}
+                        <ShoppingCart size={13} /> {tr('Quantité *', 'الكمية *', 'Qty *')}
                       </label>
                       <input
                         type="number"
@@ -403,27 +417,40 @@ export default function PieceDetailPage() {
 
                     <div>
                       <label style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '6px' }}>
-                        <MapPin size={13} /> {isAr ? 'عنوان التوصيل والولاية' : 'Adresse de livraison & Wilaya *'}
+                        <MapPin size={13} /> {tr('Wilaya *', 'الولاية *', 'Wilaya *')}
                       </label>
-                      <input
-                        type="text"
-                        value={orderForm.address}
-                        onChange={e => setOrderForm(p => ({ ...p, address: e.target.value }))}
-                        placeholder="Ex : Commune, Wilaya"
+                      <select
+                        value={orderForm.wilaya}
+                        onChange={e => setOrderForm(p => ({ ...p, wilaya: e.target.value }))}
                         style={{ width: '100%', padding: '11px 14px', borderRadius: '12px', border: '1.5px solid var(--border-input)', background: 'var(--bg-tertiary)', color: 'var(--text-primary)', fontSize: '0.9rem', outline: 'none' }}
-                      />
+                      >
+                        {ALGERIA_WILAYAS.map(w => <option key={w} value={w}>{w}</option>)}
+                      </select>
                     </div>
                   </div>
 
                   <div>
                     <label style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '6px' }}>
-                      <MessageSquare size={13} /> {isAr ? 'ملاحظات إضافية' : 'Remarques (Optionnel)'}
+                      <MapPin size={13} /> {tr('Commune / Adresse', 'البلدية / العنوان', 'City / Address')}
+                    </label>
+                    <input
+                      type="text"
+                      value={orderForm.address}
+                      onChange={e => setOrderForm(p => ({ ...p, address: e.target.value }))}
+                      placeholder={tr('Commune, quartier...', 'البلدية، الحي...', 'City, street...')}
+                      style={{ width: '100%', padding: '11px 14px', borderRadius: '12px', border: '1.5px solid var(--border-input)', background: 'var(--bg-tertiary)', color: 'var(--text-primary)', fontSize: '0.9rem', outline: 'none' }}
+                    />
+                  </div>
+
+                  <div>
+                    <label style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '6px' }}>
+                      <MessageSquare size={13} /> {tr('Remarques (Optionnel)', 'ملاحظات إضافية', 'Notes (Optional)')}
                     </label>
                     <textarea
                       value={orderForm.notes}
                       onChange={e => setOrderForm(p => ({ ...p, notes: e.target.value }))}
                       rows={2}
-                      placeholder="Instructions spécifiques pour le livreur..."
+                      placeholder={tr('Instructions spécifiques pour le livreur...', 'توجيهات للموزع...', 'Delivery instructions...')}
                       style={{ width: '100%', padding: '11px 14px', borderRadius: '12px', border: '1.5px solid var(--border-input)', background: 'var(--bg-tertiary)', color: 'var(--text-primary)', fontSize: '0.9rem', outline: 'none', resize: 'vertical' }}
                     />
                   </div>
@@ -449,8 +476,8 @@ export default function PieceDetailPage() {
                   {orderSubmitting ? <Loader2 size={18} style={{ animation: 'spin 1s linear infinite' }} /> : <ShoppingCart size={18} />}
                   <span>
                     {(piece.stock || 0) <= 0
-                      ? (isAr ? 'غير متوفر في المخزون' : 'Rupture de Stock')
-                      : (isAr ? `تأكيد وشراء (${orderQuantity} قطعة)` : `Confirmer la Commande (${orderQuantity})`)}
+                      ? tr('Rupture de Stock', 'غير متوفر في المخزون', 'Out of Stock')
+                      : tr(`Confirmer la Commande (${orderQuantity})`, `تأكيد وشراء (${orderQuantity})`, `Confirm Order (${orderQuantity})`)}
                   </span>
                 </button>
               </>
@@ -459,48 +486,89 @@ export default function PieceDetailPage() {
         </div>
       </div>
 
-      {/* Trust Badges 4 Cards Row at Bottom */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '16px', background: 'var(--bg-card, #fff)', padding: '24px', borderRadius: '24px', border: '1px solid var(--border-color, #e2e8f0)', boxShadow: '0 8px 30px rgba(0,0,0,0.03)' }}>
+      {/* Trust Badges Row */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '16px', background: 'var(--bg-card, #fff)', padding: '24px', borderRadius: '24px', border: '1px solid var(--border-color, #e2e8f0)', boxShadow: '0 8px 30px rgba(0,0,0,0.03)' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-          <div style={{ padding: '12px', borderRadius: '14px', background: 'rgba(30,96,255,0.08)', color: '#1E60FF' }}>
-            <Truck size={22} />
-          </div>
+          <div style={{ padding: '12px', borderRadius: '14px', background: 'rgba(30,96,255,0.08)', color: '#1E60FF' }}><Truck size={22} /></div>
           <div>
-            <div style={{ fontWeight: 800, fontSize: '0.9rem', color: 'var(--text-primary)' }}>Livraison rapide</div>
-            <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>24h - 48h dans 58 wilayas</div>
+            <div style={{ fontWeight: 800, fontSize: '0.9rem', color: 'var(--text-primary)' }}>{tr('Livraison rapide', 'توصيل سريع', 'Fast delivery')}</div>
+            <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>{tr('24h - 48h dans 58 wilayas', '24-48 سا لـ 58 ولاية', '24-48h across 58 wilayas')}</div>
           </div>
         </div>
-
         <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-          <div style={{ padding: '12px', borderRadius: '14px', background: 'rgba(30,96,255,0.08)', color: '#1E60FF' }}>
-            <CreditCard size={22} />
-          </div>
+          <div style={{ padding: '12px', borderRadius: '14px', background: 'rgba(30,96,255,0.08)', color: '#1E60FF' }}><CreditCard size={22} /></div>
           <div>
-            <div style={{ fontWeight: 800, fontSize: '0.9rem', color: 'var(--text-primary)' }}>Paiement à la livraison</div>
-            <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>Payez à la réception du colis</div>
+            <div style={{ fontWeight: 800, fontSize: '0.9rem', color: 'var(--text-primary)' }}>{tr('Paiement à la livraison', 'الدفع عند الاستلام', 'Cash on delivery')}</div>
+            <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>{tr('Payez à la réception du colis', 'ادفع عند استلام الطرد', 'Pay when you receive it')}</div>
           </div>
         </div>
-
         <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-          <div style={{ padding: '12px', borderRadius: '14px', background: 'rgba(30,96,255,0.08)', color: '#1E60FF' }}>
-            <Shield size={22} />
-          </div>
+          <div style={{ padding: '12px', borderRadius: '14px', background: 'rgba(30,96,255,0.08)', color: '#1E60FF' }}><Shield size={22} /></div>
           <div>
-            <div style={{ fontWeight: 800, fontSize: '0.9rem', color: 'var(--text-primary)' }}>Produits 100% authentiques</div>
-            <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>Garantie constructeur incluse</div>
+            <div style={{ fontWeight: 800, fontSize: '0.9rem', color: 'var(--text-primary)' }}>{tr('Produits authentiques', 'منتجات أصلية', 'Genuine products')}</div>
+            <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>{tr('Garantie officielle incluse', 'ضمان رسمي مرفق', 'Official warranty included')}</div>
           </div>
         </div>
-
         <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-          <div style={{ padding: '12px', borderRadius: '14px', background: 'rgba(30,96,255,0.08)', color: '#1E60FF' }}>
-            <Headphones size={22} />
-          </div>
+          <div style={{ padding: '12px', borderRadius: '14px', background: 'rgba(30,96,255,0.08)', color: '#1E60FF' }}><Headphones size={22} /></div>
           <div>
-            <div style={{ fontWeight: 800, fontSize: '0.9rem', color: 'var(--text-primary)' }}>Support expert</div>
-            <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>7j/7 - Support technique</div>
+            <div style={{ fontWeight: 800, fontSize: '0.9rem', color: 'var(--text-primary)' }}>{tr('Support expert', 'دعم تقني', 'Expert support')}</div>
+            <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>{tr('Sam–Jeu 9h–19h', 'السبت–الخميس 9:00–19:00', 'Sat–Thu 9AM–7PM')}</div>
           </div>
         </div>
       </div>
+
+      {/* Lightbox Modal */}
+      {lightboxOpen && (
+        <div
+          onClick={() => setLightboxOpen(false)}
+          style={{ position: 'fixed', inset: 0, background: 'rgba(5, 7, 11, 0.92)', backdropFilter: 'blur(8px)', zIndex: 4000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '24px' }}
+        >
+          <button
+            type="button"
+            onClick={() => setLightboxOpen(false)}
+            aria-label={tr('Fermer', 'إغلاق', 'Close')}
+            style={{ position: 'absolute', top: '20px', right: '20px', width: '44px', height: '44px', borderRadius: '50%', background: 'rgba(255,255,255,0.12)', border: '1px solid rgba(255,255,255,0.2)', color: '#FFFFFF', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
+          >
+            <X size={22} />
+          </button>
+
+          {imagesGallery.length > 1 && (
+            <button
+              type="button"
+              aria-label={tr('Image précédente', 'الصورة السابقة', 'Previous image')}
+              onClick={(e) => { e.stopPropagation(); setActiveImageIndex((i) => (i - 1 + imagesGallery.length) % imagesGallery.length); }}
+              style={{ position: 'absolute', left: '20px', width: '46px', height: '46px', borderRadius: '50%', background: 'rgba(255,255,255,0.14)', border: 'none', color: '#FFFFFF', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
+            >
+              <ChevronLeft size={26} />
+            </button>
+          )}
+
+          <img
+            src={imagesGallery[activeImageIndex]}
+            alt={piece.name}
+            onClick={(e) => e.stopPropagation()}
+            onError={(e) => { e.currentTarget.src = PRODUCT_PLACEHOLDER; }}
+            style={{ maxWidth: '90vw', maxHeight: '82vh', objectFit: 'contain', borderRadius: '12px' }}
+          />
+
+          {imagesGallery.length > 1 && (
+            <>
+              <button
+                type="button"
+                aria-label={tr('Image suivante', 'الصورة التالية', 'Next image')}
+                onClick={(e) => { e.stopPropagation(); setActiveImageIndex((i) => (i + 1) % imagesGallery.length); }}
+                style={{ position: 'absolute', right: '20px', width: '46px', height: '46px', borderRadius: '50%', background: 'rgba(255,255,255,0.14)', border: 'none', color: '#FFFFFF', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
+              >
+                <ChevronRight size={26} />
+              </button>
+              <div style={{ position: 'absolute', bottom: '20px', color: '#FFFFFF', fontSize: '0.88rem', fontWeight: 700, background: 'rgba(0,0,0,0.5)', padding: '6px 14px', borderRadius: '20px' }}>
+                {activeImageIndex + 1} / {imagesGallery.length}
+              </div>
+            </>
+          )}
+        </div>
+      )}
     </div>
   );
 }

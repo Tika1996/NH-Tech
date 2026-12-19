@@ -1,11 +1,9 @@
 import { useState } from 'react';
 import { useLanguage } from '../lib/i18n';
 import { useToast } from '../lib/ToastContext';
-import { MapPin, Phone, Mail, Clock, ArrowRight, Loader2, CheckCircle2, MessageSquare, ShieldCheck, Send, Navigation, Sparkles } from 'lucide-react';
+import { MapPin, Phone, Mail, Clock, ArrowRight, Loader2, CheckCircle2, MessageSquare, ShieldCheck, Send, Navigation, Sparkles, Wrench, Briefcase } from 'lucide-react';
 import { submitContactMessage } from '../lib/firebase';
-
-import { CONTACT_INFO } from '../lib/contact';
-import { Wrench, Briefcase } from 'lucide-react';
+import { CONTACT_INFO, isWorkshopOpenNow } from '../lib/contact';
 
 export default function ContactPage() {
   const { lang } = useLanguage();
@@ -13,6 +11,7 @@ export default function ContactPage() {
   const isEn = lang === 'en';
   const tr = (fr: string, ar: string, en: string) => (isAr ? ar : isEn ? en : fr);
   const { showToast } = useToast();
+  const isOpenNow = isWorkshopOpenNow();
 
   const [submitting, setSubmitting] = useState(false);
   const [success, setSuccess] = useState(false);
@@ -54,75 +53,72 @@ export default function ContactPage() {
   const contactCards = [
     {
       icon: Phone,
-      title: isAr ? 'المصلحة التجارية والمبيعات' : 'Service Commercial & Ventes',
+      title: CONTACT_INFO.commercial.label[lang] || CONTACT_INFO.commercial.label.fr,
       detail: CONTACT_INFO.commercial.phone,
       isPhone: true,
-      sub: isAr ? CONTACT_INFO.commercial.desc.ar : CONTACT_INFO.commercial.desc.fr,
+      sub: CONTACT_INFO.commercial.desc[lang] || CONTACT_INFO.commercial.desc.fr,
       color: '#0055FF',
       bg: 'rgba(0, 85, 255, 0.08)',
       action: {
-        label: isAr ? 'اتصال بالمبيعات' : 'Appeler Commercial',
+        label: tr('Appeler Commercial', 'اتصال بالمبيعات', 'Call Sales'),
         url: `tel:${CONTACT_INFO.commercial.rawPhone}`,
-        whatsappUrl: CONTACT_INFO.commercial.whatsapp
       }
     },
     {
       icon: Wrench,
-      title: isAr ? 'المصلحة التقنية والصيانة (SAV)' : 'Service Technique & SAV',
+      title: CONTACT_INFO.technique.label[lang] || CONTACT_INFO.technique.label.fr,
       detail: CONTACT_INFO.technique.phone,
       isPhone: true,
-      sub: isAr ? CONTACT_INFO.technique.desc.ar : CONTACT_INFO.technique.desc.fr,
+      sub: CONTACT_INFO.technique.desc[lang] || CONTACT_INFO.technique.desc.fr,
       color: '#10B981',
       bg: 'rgba(16, 185, 129, 0.08)',
       action: {
-        label: isAr ? 'اتصال بالصيانة' : 'Appeler SAV',
+        label: tr('Appeler SAV', 'اتصال بالصيانة', 'Call Support'),
         url: `tel:${CONTACT_INFO.technique.rawPhone}`,
-        whatsappUrl: CONTACT_INFO.technique.whatsapp
       }
     },
     {
       icon: Briefcase,
-      title: isAr ? 'الإدارة العامة (Manager)' : 'Direction / Manager',
+      title: CONTACT_INFO.manager.label[lang] || CONTACT_INFO.manager.label.fr,
       detail: CONTACT_INFO.manager.phone,
       isPhone: true,
-      sub: isAr ? CONTACT_INFO.manager.desc.ar : CONTACT_INFO.manager.desc.fr,
+      sub: CONTACT_INFO.manager.desc[lang] || CONTACT_INFO.manager.desc.fr,
       color: '#F59E0B',
       bg: 'rgba(245, 158, 11, 0.08)',
       action: {
-        label: isAr ? 'اتصال بالإدارة' : 'Appeler Direction',
+        label: tr('Appeler Direction', 'اتصال بالإدارة', 'Call Management'),
         url: `tel:${CONTACT_INFO.manager.rawPhone}`,
-        whatsappUrl: CONTACT_INFO.manager.whatsapp
       }
     },
     {
       icon: MapPin,
-      title: isAr ? 'عنوان الورشة والمحل' : 'Adresse Atelier & Boutique',
-      detail: isAr ? CONTACT_INFO.address.ar : CONTACT_INFO.address.fr,
-      sub: isAr ? 'موقع سهل الوصول مع موقف سيارات متوفر' : 'Accès facile avec stationnement disponible',
+      title: tr('Adresse Atelier & Boutique', 'عنوان الورشة والمحل', 'Workshop & Shop Address'),
+      detail: CONTACT_INFO.address[lang] || CONTACT_INFO.address.fr,
+      sub: tr('Accès facile avec stationnement disponible', 'موقع سهل الوصول مع موقف سيارات متوفر', 'Easy access with available parking'),
       color: '#8B5CF6',
       bg: 'rgba(139, 92, 246, 0.08)',
       action: {
-        label: isAr ? 'الاتجاهات (Maps)' : 'Google Maps',
+        label: tr('Google Maps', 'الاتجاهات (Maps)', 'Google Maps'),
         url: CONTACT_INFO.mapUrl
       }
     },
     {
       icon: Mail,
-      title: isAr ? 'البريد الإلكتروني' : 'Email Support & Devis',
-      detail: 'contact@nhtech.dz',
-      sub: isAr ? 'إجابة مفصلة واستشارات فنية خلال 24 سا' : 'Réponse sous 24h pour devis et questions',
+      title: tr('Email Support & Devis', 'البريد الإلكتروني', 'Email Support & Quotes'),
+      detail: CONTACT_INFO.email,
+      sub: tr('Réponse sous 24h pour devis et questions', 'إجابة مفصلة واستشارات فنية خلال 24 سا', 'Reply within 24h for quotes & inquiries'),
       color: '#EC4899',
       bg: 'rgba(236, 72, 153, 0.08)',
       action: {
-        label: isAr ? 'راسلنا' : 'Envoyer Email',
-        url: 'mailto:contact@nhtech.dz'
+        label: tr('Envoyer Email', 'راسلنا', 'Send Email'),
+        url: `mailto:${CONTACT_INFO.email}`
       }
     },
     {
       icon: Clock,
-      title: isAr ? 'أوقات العمل' : 'Horaires d\'Ouverture',
-      detail: isAr ? 'السبت – الخميس : 9:00 – 19:00' : 'Samedi – Jeudi : 9h00 – 19h00',
-      sub: isAr ? 'الجمعة : مغلق (استقبال الطلبات أونلاين 24/7)' : 'Vendredi : Fermé (Site web ouvert 24/7)',
+      title: tr('Horaires d\'Ouverture', 'أوقات العمل', 'Opening Hours'),
+      detail: CONTACT_INFO.hours[lang] || CONTACT_INFO.hours.fr,
+      sub: tr('Commandes en ligne disponibles 24/7', 'استقبال الطلبات أونلاين 24/7', 'Online orders accepted 24/7'),
       color: '#06B6D4',
       bg: 'rgba(6, 182, 212, 0.08)'
     }
@@ -151,7 +147,7 @@ export default function ContactPage() {
             marginBottom: '16px'
           }}>
             <Sparkles size={16} />
-            <span>{isAr ? 'دعم فني واستشارات متخصصة' : 'Support Technique & Devis Sur-Mesure'}</span>
+            <span>{tr('Support Technique & Devis Sur-Mesure', 'دعم فني واستشارات متخصصة', 'Technical Support & Custom Quotes')}</span>
           </div>
 
           <h1 style={{ fontSize: '2.4rem', fontWeight: 900, margin: '0 0 14px 0', letterSpacing: '-0.02em', color: 'var(--text-primary)' }}>
@@ -177,9 +173,8 @@ export default function ContactPage() {
             gap: '30px',
             alignItems: 'start'
           }}>
-            {/* Left Column: Contact Cards + WhatsApp Widget + Location Map */}
+            {/* Left Column: Contact Cards + WhatsApp + Socials + Map */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-              {/* Contact Cards Grid */}
               <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '14px' }}>
                 {contactCards.map((card, i) => {
                   const Icon = card.icon;
@@ -194,8 +189,7 @@ export default function ContactPage() {
                         display: 'flex',
                         alignItems: 'flex-start',
                         gap: '16px',
-                        boxShadow: '0 4px 20px rgba(0, 0, 0, 0.04)',
-                        transition: 'transform 0.2s ease'
+                        boxShadow: '0 4px 20px rgba(0, 0, 0, 0.04)'
                       }}
                     >
                       <div style={{
@@ -232,8 +226,8 @@ export default function ContactPage() {
                         {card.action && (
                           <a
                             href={card.action.url}
-                            target="_blank"
-                            rel="noreferrer"
+                            target={card.action.url.startsWith('http') ? '_blank' : undefined}
+                            rel={card.action.url.startsWith('http') ? 'noopener noreferrer' : undefined}
                             style={{
                               display: 'inline-flex',
                               alignItems: 'center',
@@ -284,18 +278,22 @@ export default function ContactPage() {
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
                     <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: '#FFFFFF' }} className="pulse-dot" />
                     <h4 style={{ margin: 0, color: '#FFFFFF', fontSize: '1.1rem', fontWeight: 900 }}>
-                      {isAr ? 'واتساب المباشر — WhatsApp' : 'Discussion Rapide WhatsApp'}
+                      {tr('Discussion Rapide WhatsApp', 'واتساب المباشر — WhatsApp', 'Quick WhatsApp Chat')}
                     </h4>
                   </div>
                   <p style={{ margin: 0, color: 'rgba(255, 255, 255, 0.92)', fontSize: '0.86rem', lineHeight: 1.4 }}>
-                    {isAr ? 'إجابة سريعة من الفنيين للتجميعات والاستفسارات في أقل من 15 دقيقة.' : 'Réponse directe de nos techniciens pour vos devis & configs en moins de 15 minutes.'}
+                    {tr(
+                      'Réponse directe de nos techniciens pour vos devis & configs en moins de 15 minutes.',
+                      'إجابة سريعة من الفنيين للتجميعات والاستفسارات في أقل من 15 دقيقة.',
+                      'Direct replies from our technicians for quotes & builds in under 15 minutes.'
+                    )}
                   </p>
                 </div>
                 <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
                   <a
                     href={CONTACT_INFO.commercial.whatsapp}
                     target="_blank"
-                    rel="noreferrer"
+                    rel="noopener noreferrer"
                     style={{
                       background: '#FFFFFF',
                       color: '#128C7E',
@@ -311,14 +309,14 @@ export default function ContactPage() {
                       whiteSpace: 'nowrap'
                     }}
                   >
-                    <span>{isAr ? 'واتساب مبيعات (Commercial)' : 'WhatsApp Commercial'}</span>
+                    <span>{tr('WhatsApp Commercial', 'واتساب مبيعات', 'Sales WhatsApp')}</span>
                     <ArrowRight size={14} />
                   </a>
 
                   <a
                     href={CONTACT_INFO.technique.whatsapp}
                     target="_blank"
-                    rel="noreferrer"
+                    rel="noopener noreferrer"
                     style={{
                       background: 'rgba(255, 255, 255, 0.18)',
                       color: '#FFFFFF',
@@ -334,8 +332,43 @@ export default function ContactPage() {
                       whiteSpace: 'nowrap'
                     }}
                   >
-                    <span>{isAr ? 'واتساب صيانة (SAV)' : 'WhatsApp SAV / Tech'}</span>
+                    <span>{tr('WhatsApp SAV / Tech', 'واتساب صيانة (SAV)', 'Repair WhatsApp')}</span>
                     <ArrowRight size={14} />
+                  </a>
+                </div>
+              </div>
+
+              {/* Social Follow Card */}
+              <div style={{
+                background: 'var(--bg-card)',
+                border: '1px solid var(--border-color)',
+                borderRadius: '20px',
+                padding: '18px 20px',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '12px',
+                flexWrap: 'wrap'
+              }}>
+                <span style={{ fontSize: '0.9rem', fontWeight: 800, color: 'var(--text-primary)' }}>
+                  {tr('Suivez-nous sur les réseaux', 'تابعنا على شبكات التواصل', 'Follow us on social media')}
+                </span>
+                <div style={{ display: 'flex', gap: '10px' }}>
+                  <a
+                    href={CONTACT_INFO.socials.instagram}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '8px 14px', borderRadius: '12px', background: 'linear-gradient(135deg, #F58529 0%, #DD2A7B 55%, #8134AF 100%)', color: '#FFFFFF', fontWeight: 700, fontSize: '0.82rem', textDecoration: 'none' }}
+                  >
+                    Instagram
+                  </a>
+                  <a
+                    href={CONTACT_INFO.socials.facebook}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '8px 14px', borderRadius: '12px', background: '#1877F2', color: '#FFFFFF', fontWeight: 700, fontSize: '0.82rem', textDecoration: 'none' }}
+                  >
+                    Facebook
                   </a>
                 </div>
               </div>
@@ -350,15 +383,17 @@ export default function ContactPage() {
                 flexDirection: 'column',
                 gap: '14px'
               }}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                     <Navigation size={20} color="#0055FF" />
                     <h4 style={{ margin: 0, fontSize: '1rem', fontWeight: 800, color: 'var(--text-primary)' }}>
-                      {isAr ? 'موقع الورشة والمحل' : 'Localisation Atelier NH TECH'}
+                      {tr('Localisation Atelier NH TECH', 'موقع الورشة والمحل', 'NH TECH Workshop Location')}
                     </h4>
                   </div>
-                  <span style={{ fontSize: '0.78rem', color: '#10B981', fontWeight: 700 }}>
-                    ● {isAr ? 'مفتوح الآن' : 'Ouvert actuellement'}
+                  <span style={{ fontSize: '0.78rem', color: isOpenNow ? '#10B981' : '#EF4444', fontWeight: 700 }}>
+                    ● {isOpenNow
+                      ? tr('Ouvert actuellement', 'مفتوح الآن', 'Open now')
+                      : tr('Fermé actuellement', 'مغلق حالياً', 'Closed now')}
                   </span>
                 </div>
 
@@ -383,7 +418,7 @@ export default function ContactPage() {
                 <a
                   href={CONTACT_INFO.mapUrl}
                   target="_blank"
-                  rel="noreferrer"
+                  rel="noopener noreferrer"
                   style={{
                     display: 'flex',
                     alignItems: 'center',
@@ -400,7 +435,7 @@ export default function ContactPage() {
                   }}
                 >
                   <Navigation size={16} color="#0055FF" />
-                  <span>{isAr ? 'افتح على الخريطة (Google Maps)' : 'Ouvrir dans Google Maps'}</span>
+                  <span>{tr('Ouvrir dans Google Maps', 'افتح على الخريطة (Google Maps)', 'Open in Google Maps')}</span>
                 </a>
               </div>
             </div>
@@ -429,10 +464,14 @@ export default function ContactPage() {
                     <CheckCircle2 size={44} />
                   </div>
                   <h3 style={{ fontSize: '1.4rem', fontWeight: 900, color: 'var(--text-primary)', margin: '0 0 10px 0' }}>
-                    {isAr ? 'تم إرسال رسالتك بنجاح!' : 'Votre message a été transmis !'}
+                    {tr('Votre message a été transmis !', 'تم إرسال رسالتك بنجاح!', 'Your message has been sent!')}
                   </h3>
                   <p style={{ fontSize: '0.95rem', color: 'var(--text-secondary)', lineHeight: 1.5, margin: '0 0 24px 0' }}>
-                    {isAr ? 'شكراً لتواصلك معنا. سيقوم أحد تقنيي إن إتش تيك بمراجعة طلبك والرد عليك في أقرب وقت.' : 'Merci pour votre message. Un technicien NH TECH traitera votre demande et vous recontactera dans les plus brefs délais.'}
+                    {tr(
+                      'Merci pour votre message. Un technicien NH TECH traitera votre demande et vous recontactera dans les plus brefs délais.',
+                      'شكراً لتواصلك معنا. سيقوم أحد تقنيي إن إتش تيك بمراجعة طلبك والرد عليك في أقرب وقت.',
+                      'Thank you for reaching out. An NH TECH technician will review your request and reply shortly.'
+                    )}
                   </p>
                   <button
                     onClick={() => {
@@ -450,17 +489,21 @@ export default function ContactPage() {
                       boxShadow: '0 6px 20px rgba(0, 85, 255, 0.3)'
                     }}
                   >
-                    {isAr ? 'إرسال رسالة أخرى' : 'Envoyer un autre message'}
+                    {tr('Envoyer un autre message', 'إرسال رسالة أخرى', 'Send another message')}
                   </button>
                 </div>
               ) : (
                 <>
                   <div style={{ marginBottom: '24px' }}>
                     <h3 style={{ margin: '0 0 6px 0', fontSize: '1.35rem', fontWeight: 900, color: 'var(--text-primary)' }}>
-                      {isAr ? 'أرسل لنا رسالة أو طلب تسعيرة' : 'Envoyez-nous un Message ou Devis'}
+                      {tr('Envoyez-nous un Message ou Devis', 'أرسل لنا رسالة أو طلب تسعيرة', 'Send Us a Message or Quote Request')}
                     </h3>
                     <p style={{ margin: 0, fontSize: '0.86rem', color: 'var(--text-tertiary)' }}>
-                      {isAr ? 'ملء النموذج يستغرق أقل من دقيقة وسنقوم بالرد عليك في أقرب وقت.' : 'Remplissez le formulaire ci-dessous et recevez une réponse de nos experts.'}
+                      {tr(
+                        'Remplissez le formulaire ci-dessous et recevez une réponse de nos experts.',
+                        'ملء النموذج يستغرق أقل من دقيقة وسنقوم بالرد عليك في أقرب وقت.',
+                        'Fill out the form below and receive a reply from our experts.'
+                      )}
                     </p>
                   </div>
 
@@ -468,12 +511,12 @@ export default function ContactPage() {
                     {/* Nom Complet */}
                     <div>
                       <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '6px' }}>
-                        {isAr ? 'الاسم الكامل *' : 'Nom complet *'}
+                        {tr('Nom complet *', 'الاسم الكامل *', 'Full Name *')}
                       </label>
                       <input
                         type="text"
                         required
-                        placeholder={isAr ? 'مثال: محمد الأمين' : 'Ex: Karim Benali'}
+                        placeholder={tr('Ex: Karim Benali', 'مثال: محمد الأمين', 'e.g. Karim Benali')}
                         value={form.name}
                         onChange={e => setForm({ ...form, name: e.target.value })}
                         style={{
@@ -495,7 +538,7 @@ export default function ContactPage() {
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '14px' }}>
                       <div>
                         <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '6px' }}>
-                          {isAr ? 'رقم الهاتف *' : 'Téléphone *'}
+                          {tr('Téléphone *', 'رقم الهاتف *', 'Phone Number *')}
                         </label>
                         <input
                           type="tel"
@@ -520,7 +563,7 @@ export default function ContactPage() {
 
                       <div>
                         <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '6px' }}>
-                          {isAr ? 'البريد الإلكتروني' : 'Email (facultatif)'}
+                          {tr('Email (facultatif)', 'البريد الإلكتروني (اختياري)', 'Email (optional)')}
                         </label>
                         <input
                           type="email"
@@ -546,7 +589,7 @@ export default function ContactPage() {
                     {/* Subject Select */}
                     <div>
                       <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '6px' }}>
-                        {isAr ? 'موضوع الرسالة *' : 'Sujet de la demande *'}
+                        {tr('Sujet de la demande *', 'موضوع الرسالة *', 'Subject *')}
                       </label>
                       <select
                         value={form.subject}
@@ -564,25 +607,25 @@ export default function ContactPage() {
                           outline: 'none'
                         }}
                       >
-                        <option value="devis_pc">{isAr ? 'طلب تسعيرة وتجميع حاسوب PC Gamer' : 'Devis PC Gamer Sur-Mesure / Workstation'}</option>
-                        <option value="repair_sav">{isAr ? 'طلب صيانة وتصليح جهاز (SAV)' : 'Réparation SAV & Maintenance'}</option>
-                        <option value="stock_info">{isAr ? 'استفسار عن توفر قطع الغيار' : 'Renseignement Stock & Pièces Detachées'}</option>
-                        <option value="other">{isAr ? 'استفسار آخر' : 'Autre Demande'}</option>
+                        <option value="devis_pc">{tr('Devis PC Gamer Sur-Mesure / Workstation', 'طلب تسعيرة وتجميع حاسوب PC Gamer', 'Custom Gaming PC / Workstation Quote')}</option>
+                        <option value="repair_sav">{tr('Réparation SAV & Maintenance', 'طلب صيانة وتصليح جهاز (SAV)', 'Repair & Maintenance Request')}</option>
+                        <option value="stock_info">{tr('Renseignement Stock & Pièces Détachées', 'استفسار عن توفر قطع الغيار', 'Stock & Spare Parts Inquiry')}</option>
+                        <option value="other">{tr('Autre Demande', 'استفسار آخر', 'Other Inquiry')}</option>
                       </select>
                     </div>
 
                     {/* Message Textarea */}
                     <div>
                       <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '6px' }}>
-                        {isAr ? 'نص الرسالة أو تفاصيل الطلب *' : 'Votre message / Détails de votre projet *'}
+                        {tr('Votre message / Détails de votre projet *', 'نص الرسالة أو تفاصيل الطلب *', 'Message / Project Details *')}
                       </label>
                       <textarea
                         required
                         rows={4}
                         placeholder={
                           form.subject === 'devis_pc'
-                            ? (isAr ? 'حدد ميزانيتك، نوع الألعاب أو البرامج التي تستخدمها...' : 'Précisez votre budget, vos jeux préférés ou vos logiciels...')
-                            : (isAr ? 'وصف المشكلة، أسباب الأعطال ومواصفات الجهاز...' : 'Décrivez la panne, les symptômes ou le modèle de votre PC...')
+                            ? tr('Précisez votre budget, vos jeux préférés ou vos logiciels...', 'حدد ميزانيتك، نوع الألعاب أو البرامج التي تستخدمها...', 'Share your budget, favorite games, or software...')
+                            : tr('Décrivez la panne, les symptômes ou le modèle de votre PC...', 'وصف المشكلة، أسباب الأعطال ومواصفات الجهاز...', 'Describe the issue, symptoms, or your PC model...')
                         }
                         value={form.message}
                         onChange={e => setForm({ ...form, message: e.target.value })}
@@ -614,7 +657,7 @@ export default function ContactPage() {
                         color: '#FFFFFF',
                         fontWeight: 900,
                         fontSize: '0.96rem',
-                        cursor: 'pointer',
+                        cursor: submitting ? 'not-allowed' : 'pointer',
                         display: 'inline-flex',
                         alignItems: 'center',
                         justifyContent: 'center',
@@ -627,12 +670,12 @@ export default function ContactPage() {
                       {submitting ? (
                         <>
                           <Loader2 size={20} className="spin-icon" />
-                          <span>{isAr ? 'جاري الإرسال...' : 'Envoi en cours...'}</span>
+                          <span>{tr('Envoi en cours...', 'جاري الإرسال...', 'Sending...')}</span>
                         </>
                       ) : (
                         <>
                           <Send size={18} />
-                          <span>{isAr ? 'إرسال الرسالة إلى الفريق' : 'Envoyer mon message'}</span>
+                          <span>{tr('Envoyer mon message', 'إرسال الرسالة إلى الفريق', 'Send Message')}</span>
                         </>
                       )}
                     </button>
@@ -647,7 +690,7 @@ export default function ContactPage() {
                       marginTop: '4px'
                     }}>
                       <ShieldCheck size={14} color="#10B981" />
-                      <span>{isAr ? 'بياناتك الشخصية محمية ولن مشاركتها إطلاقاً' : 'Vos données sont confidentielles et protégées.'}</span>
+                      <span>{tr('Vos données sont confidentielles et protégées.', 'بياناتك الشخصية محمية ولن تتم مشاركتها إطلاقاً.', 'Your personal data is private and never shared.')}</span>
                     </div>
                   </form>
                 </>

@@ -128,9 +128,10 @@ function WebLanguageDropdown({ lang, setLang }: { lang: Lang; setLang: (l: Lang)
 
 export default function Header({ scrolled }: HeaderProps) {
   const { lang, setLang } = useLanguage();
+  const tr = (fr: string, ar: string, en: string) => (lang === 'ar' ? ar : lang === 'en' ? en : fr);
   const { totalItemsCount, openCart } = useCart();
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [studentSpaceOpen, setStudentSpaceOpen] = useState(false);
+  const [clientSpaceOpen, setClientSpaceOpen] = useState(false);
   const [scrollProgress, setScrollProgress] = useState(0);
   const [theme, setTheme] = useState<'light' | 'dark'>(
     () => (localStorage.getItem('nhtech_theme') as 'light' | 'dark') || 'dark'
@@ -163,7 +164,7 @@ export default function Header({ scrolled }: HeaderProps) {
     { to: '/', label: lang === 'ar' ? 'الرئيسية' : lang === 'en' ? 'Home' : 'Accueil' },
     { to: '/vente-laptops', label: lang === 'ar' ? 'لابتوبات' : lang === 'en' ? 'Laptops' : 'Laptops' },
     { to: '/vente-pieces', label: lang === 'ar' ? 'قطع غيار' : lang === 'en' ? 'Parts' : 'Pièces' },
-    { to: '#', label: lang === 'ar' ? 'تتبع الشحنة' : lang === 'en' ? 'Order Tracking' : 'Suivi Livraison', onClick: () => { setTrackingTab('delivery'); setStudentSpaceOpen(true); } },
+    { to: '#', label: tr('Suivi Livraison', 'تتبع الشحنة', 'Order Tracking'), onClick: () => { setTrackingTab('delivery'); setClientSpaceOpen(true); } },
     { to: '/about', label: lang === 'ar' ? 'عن المحل' : lang === 'en' ? 'About' : 'À propos' },
     { to: '/contact', label: lang === 'ar' ? 'اتصل بنا' : lang === 'en' ? 'Contact' : 'Contact' },
   ];
@@ -188,7 +189,7 @@ export default function Header({ scrolled }: HeaderProps) {
         <div className="header-inner">
           <Link to="/" className="header-logo" style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
             <img 
-              src={theme === 'dark' ? './assets/logo/NH TECH-09.png' : './assets/logo/NH TECH-04.png'} 
+              src={theme === 'dark' ? './assets/logo/logo-dark.webp' : './assets/logo/logo-light.webp'} 
               alt="NH TECH - BUILD • REPAIR • UPGRADE" 
               style={{ 
                 height: scrolled ? '42px' : '50px', 
@@ -245,28 +246,30 @@ export default function Header({ scrolled }: HeaderProps) {
                 justifyContent: 'center',
                 cursor: 'pointer'
               }}
-              aria-label="Panier"
+              aria-label={tr('Panier', 'السلة', 'Cart')}
             >
               <ShoppingBag size={18} />
-              <span style={{
-                position: 'absolute',
-                top: '-4px',
-                right: '-4px',
-                background: '#EF4444',
-                color: '#FFFFFF',
-                fontWeight: 800,
-                fontSize: '0.72rem',
-                minWidth: '18px',
-                height: '18px',
-                padding: '0 4px',
-                borderRadius: '999px',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                boxShadow: '0 2px 6px rgba(239, 68, 68, 0.4)'
-              }}>
-                {totalItemsCount}
-              </span>
+              {totalItemsCount > 0 && (
+                <span style={{
+                  position: 'absolute',
+                  top: '-4px',
+                  right: '-4px',
+                  background: '#EF4444',
+                  color: '#FFFFFF',
+                  fontWeight: 800,
+                  fontSize: '0.72rem',
+                  minWidth: '18px',
+                  height: '18px',
+                  padding: '0 4px',
+                  borderRadius: '999px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  boxShadow: '0 2px 6px rgba(239, 68, 68, 0.4)'
+                }}>
+                  {totalItemsCount}
+                </span>
+              )}
             </button>
 
             {/* Custom Web Language Dropdown */}
@@ -277,7 +280,7 @@ export default function Header({ scrolled }: HeaderProps) {
               type="button"
               className="theme-toggle" 
               onClick={toggleTheme} 
-              aria-label="Toggle theme" 
+              aria-label={tr('Changer le thème', 'تبديل المظهر', 'Toggle theme')} 
               style={{
                 display: 'flex',
                 alignItems: 'center',
@@ -298,6 +301,8 @@ export default function Header({ scrolled }: HeaderProps) {
             <button
               className="mobile-menu-btn"
               onClick={() => setMobileOpen(!mobileOpen)}
+              aria-label={tr('Menu navigation', 'قائمة التنقل', 'Navigation menu')}
+              aria-expanded={mobileOpen}
             >
               {mobileOpen ? <X size={24} /> : <Menu size={24} />}
             </button>
@@ -306,8 +311,8 @@ export default function Header({ scrolled }: HeaderProps) {
       </header>
 
       <ClientSpaceModal
-        isOpen={studentSpaceOpen}
-        onClose={() => setStudentSpaceOpen(false)}
+        isOpen={clientSpaceOpen}
+        onClose={() => setClientSpaceOpen(false)}
         initialTab={trackingTab}
       />
     </>

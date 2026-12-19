@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { X, Search, Truck, AlertCircle, Loader2, Clock, Wrench, CheckCircle2, PackageCheck, MapPin, User, Tag, Calendar, Laptop, ShieldCheck, Lock, Phone } from 'lucide-react';
+import { X, Search, Truck, AlertCircle, Loader2, Clock, Wrench, CheckCircle2, PackageCheck, MapPin, Calendar, Laptop, ShieldCheck, Lock, Phone } from 'lucide-react';
 import { useLanguage } from '../lib/i18n';
 import { trackDeliveryPackage, trackRepair, type TrackingDeliveryResult, type TrackingRepairResult } from '../lib/firebase';
 
@@ -38,75 +38,81 @@ export function ClientSpaceModal({ isOpen, onClose, initialCode, initialPhone, i
     }
   }, [isOpen, initialTab, initialCode]);
 
-  // Auto-search immediately if initialCode and initialPhone are provided (e.g. from QR code scan or URL link)
+  // Auto-search immediately when initialCode (and optionally initialPhone) are provided via QR code / URL link
   useEffect(() => {
-    if (isOpen) {
-      const codeToUse = (initialCode || inputCode || '').trim();
-      const phoneToUse = (initialPhone || inputPhone || '').trim();
+    if (!isOpen) return;
 
-      if (initialCode) setInputCode(initialCode);
-      if (initialPhone) setInputPhone(initialPhone);
+    const codeToUse = (initialCode || '').trim();
+    const phoneToUse = (initialPhone || '').trim();
+    if (!codeToUse) return;
 
-      if (codeToUse && phoneToUse) {
-        setLoading(true);
-        setError('');
-        setDeliveryResult(null);
-        setRepairResult(null);
+    setInputCode(codeToUse);
+    if (phoneToUse) setInputPhone(phoneToUse);
 
-        const doAutoTrack = async () => {
-          try {
-            // Try repair tracking first
-            const repairRes = await trackRepair(codeToUse, phoneToUse);
-            if (repairRes) {
-              setActiveTab('repair');
-              setRepairResult(repairRes);
-              setLoading(false);
-              return;
-            }
+    const pick = (fr: string, ar: string, en: string) => (lang === 'ar' ? ar : lang === 'en' ? en : fr);
 
-            // Try delivery package tracking second
-            const deliveryRes = await trackDeliveryPackage(codeToUse, phoneToUse);
-            if (deliveryRes) {
-              setActiveTab('delivery');
-              setDeliveryResult(deliveryRes);
-              setLoading(false);
-              return;
-            }
+    if (phoneToUse) {
+      setLoading(true);
+      setError('');
+      setDeliveryResult(null);
+      setRepairResult(null);
 
-            setError(
-              tr(
-                'Aucun dossier SAV ne correspond à ce N° de dossier et ce N° de téléphone.',
-                'لم يتم العثور على ملف صيانة يطابق هذا الرقم ورقم الهاتف',
-                'No repair dossier matches this tracking number and phone number.'
-              )
-            );
-          } catch (err) {
-            console.error('Auto track error:', err);
-            setError(
-              tr(
-                'Impossible de vérifier le suivi pour le moment. Réessayez.',
-                'تعذر التحقق من التتبع حالياً. حاول مرة أخرى.',
-                'Unable to check tracking right now. Please try again.'
-              )
-            );
-          } finally {
-            setLoading(false);
+      let cancelled = false;
+      const doAutoTrack = async () => {
+        try {
+          const repairRes = await trackRepair(codeToUse, phoneToUse);
+          if (cancelled) return;
+          if (repairRes) {
+            setActiveTab('repair');
+            setRepairResult(repairRes);
+            return;
           }
-        };
 
-        doAutoTrack();
-      } else if (codeToUse) {
-        setActiveTab('repair');
-        setError(
-          tr(
-            'Entrez votre numéro de téléphone (ou les 4 derniers chiffres) pour afficher l\'état de votre réparation.',
-            'أدخل رقم هاتفك (أو آخر 4 أرقام) لعرض حالة جهازك.',
-            'Enter your phone number (or last 4 digits) to view your repair status.'
-          )
-        );
-      }
+          const deliveryRes = await trackDeliveryPackage(codeToUse, phoneToUse);
+          if (cancelled) return;
+          if (deliveryRes) {
+            setActiveTab('delivery');
+            setDeliveryResult(deliveryRes);
+            return;
+          }
+
+          setError(
+            pick(
+              'Aucun dossier SAV ne correspond à ce N° de dossier et ce N° de téléphone.',
+              'لم يتم العثور على ملف صيانة يطابق هذا الرقم ورقم الهاتف',
+              'No repair dossier matches this tracking number and phone number.'
+            )
+          );
+        } catch (err) {
+          if (cancelled) return;
+          console.error('Auto track error:', err);
+          setError(
+            pick(
+              'Impossible de vérifier le suivi pour le moment. Réessayez.',
+              'تعذر التحقق من التتبع حالياً. حاول مرة أخرى.',
+              'Unable to check tracking right now. Please try again.'
+            )
+          );
+        } finally {
+          if (!cancelled) setLoading(false);
+        }
+      };
+
+      doAutoTrack();
+      return () => {
+        cancelled = true;
+      };
+    } else {
+      setActiveTab('repair');
+      setError(
+        pick(
+          'Entrez votre numéro de téléphone (ou les 4 derniers chiffres) pour afficher l\'état de votre réparation.',
+          'أدخل رقم هاتفك (أو آخر 4 أرقام) لعرض حالة جهازك.',
+          'Enter your phone number (or last 4 digits) to view your repair status.'
+        )
+      );
     }
-  }, [isOpen, initialCode, initialPhone]);
+  }, [isOpen, initialCode, initialPhone, lang]);
 
   if (!isOpen) return null;
 
@@ -448,7 +454,7 @@ export function ClientSpaceModal({ isOpen, onClose, initialCode, initialPhone, i
               {/* Status Banner Header */}
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
                 <div>
-                  <span style={{ fontSize: '0.72rem', color: 'var(--text-tertiary)', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.06em' }}>N° COMMANDE</span>
+                  <span style={{ fontSize: '0.72rem', color: 'var(--text-tertiary)', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.06em' }}>{tr('N° COMMANDE', 'رقم الطلبية', 'ORDER ID')}</span>
                   <h4 style={{ margin: '2px 0 0 0', fontSize: '1.2rem', fontWeight: 900, color: '#0055FF' }}>{deliveryResult.id}</h4>
                 </div>
                 <div style={{
@@ -464,7 +470,7 @@ export function ClientSpaceModal({ isOpen, onClose, initialCode, initialPhone, i
                   gap: '6px'
                 }}>
                   <Clock size={15} />
-                  <span>{deliveryResult.statusLabel}</span>
+                  <span>{isAr ? (deliveryResult.statusLabelAr || deliveryResult.statusLabel) : isEn ? (deliveryResult.statusLabelEn || deliveryResult.statusLabel) : deliveryResult.statusLabel}</span>
                 </div>
               </div>
 
@@ -479,7 +485,7 @@ export function ClientSpaceModal({ isOpen, onClose, initialCode, initialPhone, i
                 <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
                   <MapPin size={18} color="var(--text-tertiary)" />
                   <div>
-                    <span style={{ color: 'var(--text-tertiary)', display: 'block', fontSize: '0.72rem', fontWeight: 600 }}>Wilaya / Adresse</span>
+                    <span style={{ color: 'var(--text-tertiary)', display: 'block', fontSize: '0.72rem', fontWeight: 600 }}>{tr('Wilaya / Adresse', 'الولاية / العنوان', 'Wilaya / Address')}</span>
                     <strong style={{ color: 'var(--text-primary)', fontSize: '0.88rem' }}>{deliveryResult.customerAddress}</strong>
                   </div>
                 </div>
@@ -487,7 +493,7 @@ export function ClientSpaceModal({ isOpen, onClose, initialCode, initialPhone, i
                 <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
                   <Truck size={18} color="var(--text-tertiary)" />
                   <div>
-                    <span style={{ color: 'var(--text-tertiary)', display: 'block', fontSize: '0.72rem', fontWeight: 600 }}>Transporteur</span>
+                    <span style={{ color: 'var(--text-tertiary)', display: 'block', fontSize: '0.72rem', fontWeight: 600 }}>{tr('Transporteur', 'شركة التوصيل', 'Carrier')}</span>
                     <strong style={{ color: 'var(--text-primary)', fontSize: '0.88rem' }}>{deliveryResult.shippingCompany}</strong>
                   </div>
                 </div>
@@ -495,7 +501,7 @@ export function ClientSpaceModal({ isOpen, onClose, initialCode, initialPhone, i
                 <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
                   <PackageCheck size={18} color="#10B981" />
                   <div>
-                    <span style={{ color: 'var(--text-tertiary)', display: 'block', fontSize: '0.72rem', fontWeight: 600 }}>Montant Total</span>
+                    <span style={{ color: 'var(--text-tertiary)', display: 'block', fontSize: '0.72rem', fontWeight: 600 }}>{tr('Montant Total', 'المبلغ الإجمالي', 'Total Amount')}</span>
                     <strong style={{ color: '#10B981', fontSize: '0.95rem' }}>{deliveryResult.totalAmount?.toLocaleString()} DZD</strong>
                   </div>
                 </div>
@@ -511,7 +517,7 @@ export function ClientSpaceModal({ isOpen, onClose, initialCode, initialPhone, i
                   gap: '12px'
                 }}>
                   <span style={{ fontSize: '0.75rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--text-tertiary)' }}>
-                    {isAr ? 'مراحل تتبع الشحنة' : 'Historique & Étapes de Suivi'}
+                    {tr('Historique & Étapes de Suivi', 'مراحل تتبع الشحنة', 'Tracking Timeline')}
                   </span>
 
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
@@ -540,7 +546,7 @@ export function ClientSpaceModal({ isOpen, onClose, initialCode, initialPhone, i
                           <div style={{ flex: 1 }}>
                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                               <span style={{ fontSize: '0.88rem', fontWeight: isCompleted ? 700 : 500, color: isCompleted ? 'var(--text-primary)' : 'var(--text-tertiary)' }}>
-                                {typeof step.statusLabel === 'object' ? ((step.statusLabel as any)[isAr ? 'ar' : 'fr'] || (step.statusLabel as any).fr) : step.statusLabel}
+                                {typeof step.statusLabel === 'object' ? ((step.statusLabel as any)[lang] || (step.statusLabel as any).fr) : step.statusLabel}
                               </span>
                               <span style={{
                                 fontSize: '0.75rem',
@@ -584,7 +590,7 @@ export function ClientSpaceModal({ isOpen, onClose, initialCode, initialPhone, i
               {/* Status Banner Header */}
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
                 <div>
-                  <span style={{ fontSize: '0.72rem', color: 'var(--text-tertiary)', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.06em' }}>DOSSIER SAV</span>
+                  <span style={{ fontSize: '0.72rem', color: 'var(--text-tertiary)', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.06em' }}>{tr('DOSSIER SAV', 'ملف الصيانة', 'REPAIR DOSSIER')}</span>
                   <h4 style={{ margin: '2px 0 0 0', fontSize: '1.2rem', fontWeight: 900, color: '#0055FF' }}>{repairResult.id}</h4>
                 </div>
                 <div style={{
@@ -600,7 +606,7 @@ export function ClientSpaceModal({ isOpen, onClose, initialCode, initialPhone, i
                   gap: '6px'
                 }}>
                   <Clock size={15} />
-                  <span>{isAr ? (repairResult.statusLabelAr || repairResult.statusLabel) : repairResult.statusLabel}</span>
+                  <span>{isAr ? (repairResult.statusLabelAr || repairResult.statusLabel) : isEn ? (repairResult.statusLabelEn || repairResult.statusLabel) : repairResult.statusLabel}</span>
                 </div>
               </div>
 
@@ -615,7 +621,7 @@ export function ClientSpaceModal({ isOpen, onClose, initialCode, initialPhone, i
                 <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
                   <Laptop size={18} color="var(--text-tertiary)" />
                   <div>
-                    <span style={{ color: 'var(--text-tertiary)', display: 'block', fontSize: '0.72rem', fontWeight: 600 }}>Appareil</span>
+                    <span style={{ color: 'var(--text-tertiary)', display: 'block', fontSize: '0.72rem', fontWeight: 600 }}>{tr('Appareil', 'الجهاز', 'Device')}</span>
                     <strong style={{ color: 'var(--text-primary)', fontSize: '0.88rem' }}>{repairResult.deviceBrand} {repairResult.deviceModel} ({repairResult.deviceType})</strong>
                   </div>
                 </div>
@@ -623,7 +629,7 @@ export function ClientSpaceModal({ isOpen, onClose, initialCode, initialPhone, i
                 <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
                   <Calendar size={18} color="var(--text-tertiary)" />
                   <div>
-                    <span style={{ color: 'var(--text-tertiary)', display: 'block', fontSize: '0.72rem', fontWeight: 600 }}>Date de Dépôt</span>
+                    <span style={{ color: 'var(--text-tertiary)', display: 'block', fontSize: '0.72rem', fontWeight: 600 }}>{tr('Date de Dépôt', 'تاريخ الإيداع', 'Drop-off Date')}</span>
                     <strong style={{ color: 'var(--text-primary)', fontSize: '0.88rem' }}>{repairResult.depositDate}</strong>
                   </div>
                 </div>
@@ -632,7 +638,7 @@ export function ClientSpaceModal({ isOpen, onClose, initialCode, initialPhone, i
                   <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
                     <CheckCircle2 size={18} color="#10B981" />
                     <div>
-                      <span style={{ color: 'var(--text-tertiary)', display: 'block', fontSize: '0.72rem', fontWeight: 600 }}>Date d'Achèvement</span>
+                      <span style={{ color: 'var(--text-tertiary)', display: 'block', fontSize: '0.72rem', fontWeight: 600 }}>{tr('Date d\'Achèvement', 'تاريخ الانتهاء', 'Completed Date')}</span>
                       <strong style={{ color: '#10B981', fontSize: '0.88rem' }}>{repairResult.completedDate}</strong>
                     </div>
                   </div>

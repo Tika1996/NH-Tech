@@ -22,6 +22,7 @@ function ScrollToTopOnNavigate() {
 
 export default function App() {
   const { dir, lang } = useLanguage();
+  const tr = (fr: string, ar: string, en: string) => (lang === 'ar' ? ar : lang === 'en' ? en : fr);
   const [scrolled, setScrolled] = useState(false);
   const [showScrollTop, setShowScrollTop] = useState(false);
 
@@ -36,6 +37,28 @@ export default function App() {
   }, []);
 
   const { pathname } = useLocation();
+
+  // Dynamic document title per route & language
+  useEffect(() => {
+    const isAr = lang === 'ar';
+    const isEn = lang === 'en';
+    const pick = (fr: string, ar: string, en: string) => (isAr ? ar : isEn ? en : fr);
+    let pageTitle = pick(
+      'NH TECH — BUILD • REPAIR • UPGRADE | Hardware & Service Informatique',
+      'NH TECH — تجميع • صيانة • تطوير | عتاد وخدمات إعلام آلي',
+      'NH TECH — BUILD • REPAIR • UPGRADE | Hardware & IT Services'
+    );
+    if (pathname.startsWith('/vente-laptops')) {
+      pageTitle = `${pick('Laptops en vente', 'لابتوبات للبيع', 'Laptops for Sale')} — NH TECH`;
+    } else if (pathname.startsWith('/vente-pieces')) {
+      pageTitle = `${pick('Pièces Détachées', 'قطع الغيار والعتاد', 'Spare Parts & Hardware')} — NH TECH`;
+    } else if (pathname.startsWith('/about')) {
+      pageTitle = `${pick('À propos', 'من نحن', 'About Us')} — NH TECH`;
+    } else if (pathname.startsWith('/contact')) {
+      pageTitle = `${pick('Contact & SAV', 'اتصل بنا والصيانة', 'Contact & Support')} — NH TECH`;
+    }
+    document.title = pageTitle;
+  }, [pathname, lang]);
 
   // Observe fade-in elements on mount and route changes
   useEffect(() => {
@@ -70,7 +93,7 @@ export default function App() {
       <Header scrolled={scrolled} />
       
       <main>
-        <Suspense fallback={<div style={{ padding: '80px 20px', textAlign: 'center', color: 'var(--text-secondary)' }}>Chargement...</div>}>
+        <Suspense fallback={<div style={{ padding: '80px 20px', textAlign: 'center', color: 'var(--text-secondary)' }}>{tr('Chargement...', 'جاري التحميل...', 'Loading...')}</div>}>
           <Routes>
             <Route path="/" element={<HomePage />} />
             <Route path="/vente-pieces" element={<VentePiecesPage />} />
@@ -107,7 +130,8 @@ export default function App() {
           href="https://wa.me/213770547225"
           target="_blank"
           rel="noopener noreferrer"
-          title={lang === 'ar' ? 'تحدث معنا عبر واتساب (\u202A0770 54 72 25\u202C)' : 'Discuter sur WhatsApp (0770 54 72 25)'}
+          title={tr('Discuter sur WhatsApp (0770 54 72 25)', 'تحدث معنا عبر واتساب (\u202A0770 54 72 25\u202C)', 'Chat on WhatsApp (0770 54 72 25)')}
+          aria-label={tr('Contacter sur WhatsApp', 'التواصل عبر واتساب', 'Contact on WhatsApp')}
           style={{
             width: '54px',
             height: '54px',
@@ -131,7 +155,7 @@ export default function App() {
         {showScrollTop && (
           <button
             onClick={scrollToTop}
-            aria-label="Scroll to top"
+            aria-label={tr('Remonter en haut', 'العودة إلى الأعلى', 'Scroll to top')}
             style={{
               width: '46px',
               height: '46px',

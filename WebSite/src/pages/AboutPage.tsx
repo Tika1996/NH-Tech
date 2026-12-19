@@ -2,7 +2,7 @@ import { useLanguage } from '../lib/i18n';
 import { Cpu, ShieldCheck, Zap, Award, Wrench, Headphones, HardDrive, Gauge, Eye, Target, MapPin, CheckCircle } from 'lucide-react';
 
 const values = [
-  { icon: Cpu, nameKey: 'value.expertise' },
+  { icon: Cpu, nameKey: 'value.bienveillance' },
   { icon: ShieldCheck, nameKey: 'value.confiance' },
   { icon: Zap, nameKey: 'value.famille' },
   { icon: Award, nameKey: 'value.expertise' },
@@ -14,8 +14,11 @@ const values = [
 
 export default function AboutPage() {
   const { t, lang } = useLanguage();
+  const isAr = lang === 'ar';
+  const isEn = lang === 'en';
+  const tr = (fr: string, ar: string, en: string) => (isAr ? ar : isEn ? en : fr);
 
-  const titleFont = lang === 'ar' ? 'var(--font-title-ar)' : 'var(--font-title)';
+  const titleFont = isAr ? 'var(--font-title-ar)' : 'var(--font-title)';
 
   return (
     <div className="page-enter">
@@ -26,9 +29,11 @@ export default function AboutPage() {
             <span className="gradient-text">{t('about.title')}</span>
           </h1>
           <p className="subtitle" style={{ color: 'var(--text-secondary)', marginTop: '8px' }}>
-            {lang === 'ar' 
-              ? 'إن إتش تيك لتجميع حواسيب الألعاب وصيانة العتاد — باب الزوار، الجزائر العاصمة' 
-              : 'NH TECH — High-End PC Builder & Hardware SAV — Bab Ezzouar, Alger'}
+            {tr(
+              'NH TECH — High-End PC Builder & Hardware SAV — Bab Ezzouar, Alger',
+              'إن إتش تيك لتجميع حواسيب الألعاب وصيانة العتاد — باب الزوار، الجزائر العاصمة',
+              'NH TECH — High-End PC Builder & Hardware Repair — Bab Ezzouar, Algiers'
+            )}
           </p>
         </div>
       </div>
@@ -40,10 +45,10 @@ export default function AboutPage() {
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '36px', alignItems: 'center' }}>
               <div style={{ textAlign: 'center' }}>
                 <div style={{ position: 'relative', display: 'inline-block' }}>
-                  <img 
-                    src="./assets/logo/NH TECH-09.png" 
-                    alt="NH TECH Logo" 
-                    style={{ width: '220px', height: '220px', borderRadius: '24px', objectFit: 'contain', background: 'var(--bg-tertiary)', padding: '16px', border: '2px solid var(--color-primary)', boxShadow: 'var(--shadow-lg)' }}
+                  <img
+                    src="./assets/logo/logo-dark.webp"
+                    alt="NH TECH Logo"
+                    style={{ width: '220px', height: '220px', borderRadius: '24px', objectFit: 'contain', background: '#07090E', padding: '16px', border: '2px solid var(--color-primary)', boxShadow: 'var(--shadow-lg)' }}
                   />
                   <div style={{ position: 'absolute', bottom: '10px', right: '10px', background: 'var(--gradient-principal)', color: 'white', padding: '8px 16px', borderRadius: 'var(--radius-full)', fontWeight: 700, fontSize: '0.85rem' }}>
                     ★ 4.9 (+1500 PC)
@@ -54,42 +59,46 @@ export default function AboutPage() {
               <div>
                 <div className="hero-tagline" style={{ marginBottom: '12px', display: 'inline-flex' }}>
                   <Award size={16} />
-                  {lang === 'ar' ? 'محل وورشة الصيانة والتجميع' : 'Boutique & Atelier High-End'}
+                  {tr('Boutique & Atelier High-End', 'محل وورشة الصيانة والتجميع', 'High-End Store & Workshop')}
                 </div>
                 <h2 style={{ fontSize: '1.8rem', fontWeight: 800, marginBottom: '12px', fontFamily: titleFont }}>
-                  {lang === 'ar' ? 'إن إتش تيك NH TECH' : 'NH TECH Hardware'}
+                  {tr('NH TECH Hardware', 'إن إتش تيك NH TECH', 'NH TECH Hardware')}
                 </h2>
                 <p style={{ fontSize: '1.05rem', lineHeight: 1.8, color: 'var(--text-secondary)', marginBottom: '20px' }}>
-                  {lang === 'ar'
-                    ? 'محل وورشة متخصصة في بيع مكونات الحاسوب الفاخرة، تجميع حواسيب الألعاب والعمل حسب الطلب، الصيانة السريعة وتطوير العتاد بأعلى معايير الدقة والأمان.'
-                    : 'Boutique et atelier haut de gamme spécialisés dans l\'assemblage de PC sur-mesure (Gaming & Workstation), la vente de composants informatiques neufs et le service de réparation rapide.'}
+                  {tr(
+                    'Boutique et atelier haut de gamme spécialisés dans l\'assemblage de PC sur-mesure (Gaming & Workstation), la vente de composants informatiques neufs et le service de réparation rapide.',
+                    'محل وورشة متخصصة في بيع مكونات الحاسوب الفاخرة، تجميع حواسيب الألعاب والعمل حسب الطلب، الصيانة السريعة وتطوير العتاد بأعلى معايير الدقة والأمان.',
+                    'Premium store and workshop specializing in custom Gaming & Workstation PC builds, brand-new computer components, and express hardware repair services.'
+                  )}
                 </p>
 
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px', marginBottom: '24px' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: '14px', marginBottom: '24px' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.925rem', fontWeight: 600 }}>
-                    <CheckCircle size={18} color="var(--cyan)" />
-                    <span>{lang === 'ar' ? 'تجميع واختبار استقرار الحواسيب' : 'Montage & Stress-Test PC'}</span>
+                    <CheckCircle size={18} color="var(--cyan)" style={{ flexShrink: 0 }} />
+                    <span>{tr('Montage & Stress-Test PC', 'تجميع واختبار استقرار الحواسيب', 'PC Assembly & Stress-Testing')}</span>
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.925rem', fontWeight: 600 }}>
-                    <CheckCircle size={18} color="var(--cyan)" />
-                    <span>{lang === 'ar' ? 'قطع غيار جديدة 100% مع الضمان' : 'Composants 100% neufs sous garantie'}</span>
+                    <CheckCircle size={18} color="var(--cyan)" style={{ flexShrink: 0 }} />
+                    <span>{tr('Composants 100% neufs sous garantie', 'قطع غيار جديدة 100% مع الضمان', '100% New Parts with Warranty')}</span>
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.925rem', fontWeight: 600 }}>
-                    <CheckCircle size={18} color="var(--cyan)" />
-                    <span>{lang === 'ar' ? 'محل وورشة بـ باب الزوار، العاصمة' : 'Atelier & Magasin à Bab Ezzouar'}</span>
+                    <CheckCircle size={18} color="var(--cyan)" style={{ flexShrink: 0 }} />
+                    <span>{tr('Atelier & Magasin à Bab Ezzouar', 'محل وورشة بـ باب الزوار، العاصمة', 'Shop & Workshop in Bab Ezzouar')}</span>
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.925rem', fontWeight: 600 }}>
-                    <CheckCircle size={18} color="var(--cyan)" />
-                    <span>{lang === 'ar' ? 'خدمة الصيانة والتكفل السريع' : 'Prise en charge SAV express'}</span>
+                    <CheckCircle size={18} color="var(--cyan)" style={{ flexShrink: 0 }} />
+                    <span>{tr('Prise en charge SAV express', 'خدمة الصيانة والتكفل السريع', 'Express Repair Check-in')}</span>
                   </div>
                 </div>
 
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', color: '#FFFFFF', fontWeight: 700, background: 'rgba(0, 87, 255, 0.15)', border: '1px solid rgba(0, 240, 255, 0.3)', padding: '12px 20px', borderRadius: '16px' }}>
-                  <MapPin size={18} style={{ color: 'var(--cyan)' }} />
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', color: 'var(--text-primary)', fontWeight: 700, background: 'rgba(0, 87, 255, 0.1)', border: '1px solid rgba(0, 87, 255, 0.25)', padding: '12px 20px', borderRadius: '16px' }}>
+                  <MapPin size={18} style={{ color: 'var(--bleu)', flexShrink: 0 }} />
                   <span>
-                    {lang === 'ar'
-                      ? 'المقر الرئيسي: باب الزوار، الجزائر العاصمة'
-                      : 'Siège social : Bab Ezzouar, Alger, Algérie'}
+                    {tr(
+                      'Siège social : Bab Ezzouar, Alger, Algérie',
+                      'المقر الرئيسي: باب الزوار، الجزائر العاصمة',
+                      'Headquarters: Bab Ezzouar, Algiers, Algeria'
+                    )}
                   </span>
                 </div>
               </div>

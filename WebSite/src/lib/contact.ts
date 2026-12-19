@@ -55,9 +55,36 @@ export const CONTACT_INFO = {
   mapUrl: 'https://maps.app.goo.gl/vEgJ3DiHAskoa2tW7',
   mapEmbedUrl: 'https://maps.google.com/maps?q=36.7232739,3.1843907&t=&z=16&ie=UTF8&iwloc=&output=embed',
   email: 'contact@nhtech.dz',
+  socials: {
+    instagram: 'https://www.instagram.com/nh.tech_technologie/',
+    facebook: 'https://www.facebook.com/profile.php?id=100089065947300',
+  },
   hours: {
     fr: 'Samedi – Jeudi : 9h00 – 19h00 (Vendredi : Fermé)',
     ar: 'السبت – الخميس : 9:00 – 19:00 (الجمعة : مغلق)',
     en: 'Saturday – Thursday: 9:00 AM – 7:00 PM (Friday: Closed)'
   }
 };
+
+/**
+ * Checks whether the NH TECH workshop is currently open (Sat–Thu, 09:00–19:00 Africa/Algiers).
+ */
+export function isWorkshopOpenNow(): boolean {
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'Africa/Algiers',
+      weekday: 'short',
+      hour: '2-digit',
+      hour12: false,
+    }).formatToParts(new Date());
+    const weekday = parts.find(p => p.type === 'weekday')?.value || '';
+    const hour = Number(parts.find(p => p.type === 'hour')?.value ?? -1);
+    if (weekday === 'Fri') return false;
+    return hour >= 9 && hour < 19;
+  } catch {
+    const now = new Date();
+    const day = now.getDay();
+    const hour = now.getHours();
+    return day !== 5 && hour >= 9 && hour < 19;
+  }
+}

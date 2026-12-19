@@ -3,28 +3,37 @@ import { Link } from 'react-router-dom';
 import { useLanguage } from '../lib/i18n';
 import { getPublishedLaptops, submitWebOrder, type WebsiteLaptop } from '../lib/firebase';
 import { formatImageUrl } from '../lib/imageUtils';
+import { ALGERIA_WILAYAS } from '../lib/wilayas';
 import { useCart } from '../lib/CartContext';
 import { useToast } from '../lib/ToastContext';
 import {
   Laptop, Search, Loader2, Cpu, HardDrive, Monitor,
-  Shield, ShoppingCart, X, CheckCircle, Phone, User, MapPin, MessageSquare
+  Shield, ShoppingCart, X, CheckCircle, Phone, User, MapPin, MessageSquare, ArrowUpDown
 } from 'lucide-react';
+
+const PRODUCT_PLACEHOLDER = './assets/placeholder-product.svg';
+
+type SortOption = 'default' | 'price_asc' | 'price_desc' | 'stock_desc';
 
 export default function VenteLaptopsPage() {
   const { lang } = useLanguage();
   const { addToCart } = useCart();
   const { showToast } = useToast();
   const isAr = lang === 'ar';
+  const isEn = lang === 'en';
+  const tr = (fr: string, ar: string, en: string) => (isAr ? ar : isEn ? en : fr);
+
   const [laptops, setLaptops] = useState<WebsiteLaptop[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [activeCategory, setActiveCategory] = useState('all');
   const [activeBrand, setActiveBrand] = useState('all');
+  const [sortBy, setSortBy] = useState<SortOption>('default');
 
   // Order & Detail modal state
   const [detailLaptop, setDetailLaptop] = useState<WebsiteLaptop | null>(null);
   const [orderLaptop, setOrderLaptop] = useState<WebsiteLaptop | null>(null);
-  const [orderForm, setOrderForm] = useState({ name: '', phone: '', email: '', address: '', notes: '' });
+  const [orderForm, setOrderForm] = useState({ name: '', phone: '', email: '', wilaya: '16 - Alger', address: '', notes: '' });
   const [orderSubmitting, setOrderSubmitting] = useState(false);
   const [orderSuccess, setOrderSuccess] = useState<string | null>(null);
 
@@ -59,35 +68,46 @@ export default function VenteLaptopsPage() {
   }, [laptops]);
 
   const filteredLaptops = useMemo(() => {
-    return laptops.filter(l => {
+    const filtered = laptops.filter(l => {
       const name = l.name?.fr || l.name?.ar || '';
-      const matchSearch = !searchQuery || name.toLowerCase().includes(searchQuery.toLowerCase()) || (l.brand || '').toLowerCase().includes(searchQuery.toLowerCase());
+      const q = searchQuery.toLowerCase();
+      const matchSearch = !searchQuery || name.toLowerCase().includes(q) || (l.brand || '').toLowerCase().includes(q) || (l.specs?.cpu || '').toLowerCase().includes(q);
       const matchCat = activeCategory === 'all' || l.category === activeCategory;
       const matchBrand = activeBrand === 'all' || l.brand === activeBrand;
       return matchSearch && matchCat && matchBrand;
     });
-  }, [laptops, searchQuery, activeCategory, activeBrand]);
+
+    if (sortBy === 'price_asc') return [...filtered].sort((a, b) => (a.price || 0) - (b.price || 0));
+    if (sortBy === 'price_desc') return [...filtered].sort((a, b) => (b.price || 0) - (a.price || 0));
+    if (sortBy === 'stock_desc') return [...filtered].sort((a, b) => (b.stock || 0) - (a.stock || 0));
+    return filtered;
+  }, [laptops, searchQuery, activeCategory, activeBrand, sortBy]);
+
+  const getLaptopName = (l: WebsiteLaptop) => (isAr ? l.name?.ar : l.name?.fr) || l.name?.fr || l.name?.ar || '';
 
   const handleOrder = async () => {
     if (!orderLaptop || !orderForm.name.trim() || !orderForm.phone.trim()) return;
     setOrderSubmitting(true);
     try {
+      const fullAddress = orderForm.address.trim()
+        ? `${orderForm.wilaya} - ${orderForm.address.trim()}`
+        : orderForm.wilaya;
       const orderId = await submitWebOrder({
         productId: orderLaptop.id,
-        productName: orderLaptop.name.fr || orderLaptop.name.ar,
+        productName: getLaptopName(orderLaptop),
         productType: 'laptop',
         quantity: 1,
         unitPrice: orderLaptop.price,
         customerName: orderForm.name,
         customerPhone: orderForm.phone,
         customerEmail: orderForm.email || undefined,
-        customerAddress: orderForm.address || undefined,
+        customerAddress: fullAddress,
         notes: orderForm.notes || undefined,
       });
       setOrderSuccess(orderId);
     } catch (err: any) {
       console.error('Order error:', err);
-      showToast(err?.message || (isAr ? 'حدث خطأ أثناء إرسال الطلب' : 'Erreur lors de la validation de la commande.'), 'error');
+      showToast(err?.message || tr('Erreur lors de la validation de la commande.', 'حدث خطأ أثناء إرسال الطلب', 'Error while submitting your order.'), 'error');
     } finally {
       setOrderSubmitting(false);
     }
@@ -95,28 +115,23 @@ export default function VenteLaptopsPage() {
 
   const closeOrderModal = () => {
     setOrderLaptop(null);
-    setOrderForm({ name: '', phone: '', email: '', address: '', notes: '' });
+    setOrderForm({ name: '', phone: '', email: '', wilaya: '16 - Alger', address: '', notes: '' });
     setOrderSuccess(null);
   };
 
   const conditionLabel = (c: string) => {
-    if (isAr) {
-      if (c === 'Neuf') return 'جديد';
-      if (c === 'Reconditionné') return 'مُجدّد';
-      if (c === 'Bon état') return 'حالة جيدة';
-      return c;
-    }
-    return c || 'Neuf';
+    if (c === 'Neuf') return tr('Neuf', 'جديد', 'New');
+    if (c === 'Reconditionné') return tr('Reconditionné', 'مُجدّد', 'Refurbished');
+    if (c === 'Bon état') return tr('Bon état', 'حالة جيدة', 'Good Condition');
+    return c || tr('Neuf', 'جديد', 'New');
   };
 
   const categoryLabel = (c: string) => {
-    if (c === 'all') return isAr ? 'الكل' : 'Tous';
-    if (isAr) {
-      if (c === 'gaming') return 'ألعاب';
-      if (c === 'ultrabook') return 'ألترابوك';
-      if (c === 'office') return 'مكتبي';
-      if (c === 'workstation') return 'ورشة عمل';
-    }
+    if (c === 'all') return tr('Tous', 'الكل', 'All');
+    if (c === 'gaming') return tr('Gaming', 'ألعاب', 'Gaming');
+    if (c === 'ultrabook') return tr('Ultrabook', 'ألترابوك', 'Ultrabook');
+    if (c === 'office') return tr('Bureautique', 'مكتبي', 'Office');
+    if (c === 'workstation') return tr('Workstation', 'ورشة عمل', 'Workstation');
     return c ? c.charAt(0).toUpperCase() + c.slice(1) : c;
   };
 
@@ -125,14 +140,14 @@ export default function VenteLaptopsPage() {
       {/* HERO */}
       <div className="page-header">
         <div className="container">
-          <h1><span className="gradient-text">{isAr ? 'لابتوبات للبيع' : 'Laptops en Vente'}</span></h1>
-          <p>{isAr ? 'اكتشف مجموعتنا من اللابتوبات المتوفرة' : 'Découvrez notre sélection de laptops disponibles en stock'}</p>
+          <h1><span className="gradient-text">{tr('Laptops en Vente', 'لابتوبات للبيع', 'Laptops for Sale')}</span></h1>
+          <p>{tr('Découvrez notre sélection de laptops disponibles en stock', 'اكتشف مجموعتنا من اللابتوبات المتوفرة', 'Explore our selection of laptops available in stock')}</p>
           <div style={{ display: 'flex', justifyContent: 'center', gap: '20px', marginTop: '24px', flexWrap: 'wrap' }}>
             <div className="hero-tagline" style={{ margin: 0 }}>
-              <Laptop size={16} /> {laptops.length} {isAr ? 'منتج متوفر' : 'produits disponibles'}
+              <Laptop size={16} /> {laptops.length} {tr('produits disponibles', 'منتج متوفر', 'products available')}
             </div>
             <div className="hero-tagline" style={{ margin: 0, background: 'var(--bleu-clair)', color: 'var(--bleu)', borderColor: 'rgba(37, 99, 235, 0.2)' }}>
-              <Shield size={16} /> {isAr ? 'ضمان متضمن' : 'Garantie incluse'}
+              <Shield size={16} /> {tr('Garantie incluse', 'ضمان متضمن', 'Warranty included')}
             </div>
           </div>
         </div>
@@ -142,15 +157,39 @@ export default function VenteLaptopsPage() {
         <div className="container">
           {/* TOOLBAR */}
           <div className="catalogue-toolbar">
-            <div style={{ display: 'flex', gap: '16px', flexWrap: 'wrap', alignItems: 'center' }}>
-              <div className="search-input-wrapper">
+            <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' }}>
+              <div className="search-input-wrapper" style={{ flex: 1, minWidth: '220px' }}>
                 <Search size={18} className="search-icon" />
                 <input
                   type="text"
-                  placeholder={isAr ? 'بحث عن لابتوب...' : 'Rechercher un laptop...'}
+                  placeholder={tr('Rechercher un laptop...', 'بحث عن لابتوب...', 'Search laptops...')}
                   value={searchQuery}
                   onChange={e => setSearchQuery(e.target.value)}
                 />
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <ArrowUpDown size={15} color="var(--text-secondary)" />
+                <select
+                  value={sortBy}
+                  onChange={(e) => setSortBy(e.target.value as SortOption)}
+                  aria-label={tr('Trier par', 'الترتيب حسب', 'Sort by')}
+                  style={{
+                    padding: '9px 14px',
+                    borderRadius: '12px',
+                    border: '1px solid var(--border-color)',
+                    background: 'var(--bg-card)',
+                    color: 'var(--text-primary)',
+                    fontSize: '0.86rem',
+                    fontWeight: 600,
+                    cursor: 'pointer'
+                  }}
+                >
+                  <option value="default">{tr('Tri par défaut', 'الترتيب الافتراضي', 'Default sort')}</option>
+                  <option value="price_asc">{tr('Prix croissant', 'السعر: من الأقل للأعلى', 'Price: Low to High')}</option>
+                  <option value="price_desc">{tr('Prix décroissant', 'السعر: من الأعلى للأقل', 'Price: High to Low')}</option>
+                  <option value="stock_desc">{tr('Stock disponible', 'الأكثر توفراً', 'Most in stock')}</option>
+                </select>
               </div>
             </div>
 
@@ -166,7 +205,7 @@ export default function VenteLaptopsPage() {
               <div className="filter-pills-row" style={{ marginTop: '8px' }}>
                 {brands.map(b => (
                   <button key={b} className={`filter-pill ${activeBrand === b ? 'active' : ''}`} onClick={() => setActiveBrand(b)} style={{ fontSize: '0.8rem' }}>
-                    {b === 'all' ? (isAr ? 'كل العلامات' : 'Toutes marques') : b}
+                    {b === 'all' ? tr('Toutes marques', 'كل العلامات', 'All brands') : b}
                   </button>
                 ))}
               </div>
@@ -175,29 +214,34 @@ export default function VenteLaptopsPage() {
 
           {/* COUNT */}
           <div style={{ marginBottom: '24px', fontWeight: 600, color: 'var(--text-secondary)' }}>
-            {filteredLaptops.length} {isAr ? 'لابتوب متوفر' : 'laptop(s) disponible(s)'}
+            {filteredLaptops.length} {tr('laptop(s) disponible(s)', 'لابتوب متوفر', 'laptop(s) available')}
           </div>
 
           {/* GRID */}
           {loading ? (
             <div style={{ padding: '60px 0', textAlign: 'center', color: 'var(--text-secondary)' }}>
               <Loader2 size={36} style={{ animation: 'spin 1s linear infinite' }} />
-              <p style={{ marginTop: '12px' }}>{isAr ? 'جاري التحميل...' : 'Chargement...'}</p>
+              <p style={{ marginTop: '12px' }}>{tr('Chargement...', 'جاري التحميل...', 'Loading...')}</p>
             </div>
           ) : filteredLaptops.length === 0 ? (
             <div style={{ padding: '60px 0', textAlign: 'center', color: 'var(--text-secondary)' }}>
               <Laptop size={48} style={{ opacity: 0.3, marginBottom: '16px' }} />
-              <p>{isAr ? 'لا توجد لابتوبات متوفرة حالياً' : 'Aucun laptop disponible pour le moment'}</p>
+              <p>{tr('Aucun laptop disponible pour le moment', 'لا توجد لابتوبات متوفرة حالياً', 'No laptops available right now')}</p>
             </div>
           ) : (
             <div className="formations-grid">
               {filteredLaptops.map(laptop => {
-                const name = laptop.name?.[lang as 'fr' | 'ar'] || laptop.name?.fr || laptop.name?.ar || '';
+                const name = getLaptopName(laptop);
+                const imgSrc = formatImageUrl(laptop.image) || PRODUCT_PLACEHOLDER;
                 return (
                   <div className="formation-card" key={laptop.id}>
                     <Link to={`/laptop/${laptop.id}`} style={{ textDecoration: 'none', color: 'inherit' }}>
                       <div className="formation-card-image">
-                        <img src={formatImageUrl(laptop.image) || 'https://images.unsplash.com/photo-1603302576837-37561b2e2302?w=600'} alt={name} />
+                        <img
+                          src={imgSrc}
+                          alt={name}
+                          onError={(e) => { e.currentTarget.src = PRODUCT_PLACEHOLDER; }}
+                        />
                         <span className="formation-badge-populaire">{conditionLabel(laptop.condition)}</span>
                       </div>
                     </Link>
@@ -209,7 +253,7 @@ export default function VenteLaptopsPage() {
                           {laptop.warrantyMonths > 0 && (
                             <>
                               <span>•</span>
-                              <span><Shield size={12} /> {laptop.warrantyMonths} {isAr ? 'شهر ضمان' : 'mois garantie'}</span>
+                              <span><Shield size={12} /> {laptop.warrantyMonths} {tr('mois garantie', 'شهر ضمان', 'mo. warranty')}</span>
                             </>
                           )}
                         </div>
@@ -219,7 +263,6 @@ export default function VenteLaptopsPage() {
                         <h3>{name}</h3>
                       </Link>
 
-                      {/* Specs */}
                       <Link to={`/laptop/${laptop.id}`} style={{ textDecoration: 'none', color: 'inherit' }}>
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', margin: '10px 0 16px', fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
                           {laptop.specs?.cpu && <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}><Cpu size={13} color="var(--bleu)" /> {laptop.specs.cpu}</div>}
@@ -231,7 +274,7 @@ export default function VenteLaptopsPage() {
 
                       <div className="formation-footer">
                         <div className="formation-footer-price-row">
-                          <span className="formation-price-label">{isAr ? 'السعر:' : 'Prix :'}</span>
+                          <span className="formation-price-label">{tr('Prix :', 'السعر:', 'Price:')}</span>
                           <span className="formation-price">{laptop.price?.toLocaleString()} DZD</span>
                         </div>
 
@@ -243,13 +286,13 @@ export default function VenteLaptopsPage() {
                               id: laptop.id,
                               name,
                               price: laptop.price,
-                              image: laptop.image,
+                              image: imgSrc,
                               maxStock: laptop.stock,
                               specs: [laptop.specs?.cpu, laptop.specs?.ram].filter(Boolean).join(' | '),
                               type: 'laptop'
                             }, e)}
                           >
-                            <ShoppingCart size={14} /> {isAr ? 'السلة' : '+ Panier'}
+                            <ShoppingCart size={14} /> {tr('+ Panier', 'السلة', '+ Cart')}
                           </button>
 
                           <button
@@ -257,7 +300,7 @@ export default function VenteLaptopsPage() {
                             style={{ width: '100%', justifyContent: 'center' }}
                             onClick={() => setOrderLaptop(laptop)}
                           >
-                            {isAr ? 'طلب الآن' : 'Commander'}
+                            {tr('Commander', 'طلب الآن', 'Order')}
                           </button>
                         </div>
                       </div>
@@ -270,11 +313,11 @@ export default function VenteLaptopsPage() {
         </div>
       </section>
 
-      {/* DEDICATED PRODUCT DETAIL MODAL PAGE */}
+      {/* QUICK DETAIL MODAL */}
       {detailLaptop && (
         <div className="modal-backdrop-web" onClick={() => setDetailLaptop(null)} style={{ zIndex: 9999 }}>
           <div className="modal-content-web" onClick={e => e.stopPropagation()} style={{ maxWidth: '640px', padding: '24px' }}>
-            <button className="modal-close-btn" onClick={() => setDetailLaptop(null)} style={{ background: 'var(--bg-tertiary)', borderRadius: '50%', width: '32px', height: '32px', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-primary)', border: '1px solid var(--border-color)' }}>
+            <button className="modal-close-btn" onClick={() => setDetailLaptop(null)} aria-label={tr('Fermer', 'إغلاق', 'Close')} style={{ background: 'var(--bg-tertiary)', borderRadius: '50%', width: '32px', height: '32px', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-primary)', border: '1px solid var(--border-color)' }}>
               <X size={18} />
             </button>
 
@@ -282,32 +325,30 @@ export default function VenteLaptopsPage() {
               <span style={{ fontSize: '0.78rem', background: 'var(--bg-accent-dynamic)', color: 'var(--color-accent-dynamic)', padding: '4px 12px', borderRadius: '12px', fontWeight: 800 }}>
                 {conditionLabel(detailLaptop.condition)}
               </span>
-              <h2 style={{ fontSize: '1.4rem', fontWeight: 900, marginTop: '8px', margin: '8px 0 4px' }}>
-                {detailLaptop.name?.[lang as 'fr' | 'ar'] || detailLaptop.name?.fr || detailLaptop.name?.ar}
+              <h2 style={{ fontSize: '1.4rem', fontWeight: 900, margin: '8px 0 4px' }}>
+                {getLaptopName(detailLaptop)}
               </h2>
               {detailLaptop.brand && <div style={{ fontSize: '0.9rem', color: 'var(--text-secondary)', fontWeight: 700 }}>{detailLaptop.brand}</div>}
             </div>
 
-            {/* Large Image Showcase */}
             <div style={{ width: '100%', height: '240px', borderRadius: '16px', overflow: 'hidden', background: 'var(--bg-tertiary)', marginBottom: '18px', border: '1px solid var(--border-color)' }}>
               <img
-                src={detailLaptop.image || 'https://images.unsplash.com/photo-1603302576837-37561b2e2302?w=800'}
-                alt={detailLaptop.name?.fr}
+                src={formatImageUrl(detailLaptop.image) || PRODUCT_PLACEHOLDER}
+                alt={getLaptopName(detailLaptop)}
+                onError={(e) => { e.currentTarget.src = PRODUCT_PLACEHOLDER; }}
                 style={{ width: '100%', height: '100%', objectFit: 'contain' }}
               />
             </div>
 
-            {/* Price Badge */}
             <div style={{ padding: '14px 20px', borderRadius: '14px', background: 'rgba(16, 185, 129, 0.1)', border: '1px solid rgba(16, 185, 129, 0.25)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '18px' }}>
-              <span style={{ fontSize: '0.88rem', fontWeight: 700, color: 'var(--text-secondary)' }}>{isAr ? 'السعر النهائي:' : 'Prix officiel :'}</span>
+              <span style={{ fontSize: '0.88rem', fontWeight: 700, color: 'var(--text-secondary)' }}>{tr('Prix officiel :', 'السعر النهائي:', 'Official price:')}</span>
               <span style={{ fontSize: '1.4rem', fontWeight: 900, color: '#10B981' }}>{detailLaptop.price?.toLocaleString()} DZD</span>
             </div>
 
-            {/* Technical Specifications Grid */}
             <div style={{ background: 'var(--bg-tertiary)', padding: '16px', borderRadius: '16px', border: '1px solid var(--border-color)', marginBottom: '20px' }}>
               <div style={{ fontSize: '0.85rem', fontWeight: 800, color: 'var(--text-primary)', marginBottom: '12px', display: 'flex', alignItems: 'center', gap: '8px' }}>
                 <Laptop size={16} color="var(--color-accent-dynamic)" />
-                <span>{isAr ? 'المواصفات التقنية:' : 'Spécifications Techniques :'}</span>
+                <span>{tr('Spécifications Techniques :', 'المواصفات التقنية:', 'Technical Specifications:')}</span>
               </div>
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', fontSize: '0.84rem' }}>
@@ -342,7 +383,7 @@ export default function VenteLaptopsPage() {
                   <div style={{ padding: '8px 12px', background: 'var(--bg-card)', borderRadius: '10px', display: 'flex', alignItems: 'center', gap: '8px' }}>
                     <HardDrive size={15} color="var(--color-accent-dynamic)" />
                     <div>
-                      <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)' }}>Stockage</div>
+                      <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)' }}>{tr('Stockage', 'التخزين', 'Storage')}</div>
                       <div style={{ fontWeight: 800 }}>{detailLaptop.specs.ssd}</div>
                     </div>
                   </div>
@@ -351,7 +392,7 @@ export default function VenteLaptopsPage() {
                   <div style={{ padding: '8px 12px', background: 'var(--bg-card)', borderRadius: '10px', display: 'flex', alignItems: 'center', gap: '8px' }}>
                     <Monitor size={15} color="var(--color-accent-dynamic)" />
                     <div>
-                      <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)' }}>Écran</div>
+                      <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)' }}>{tr('Écran', 'الشاشة', 'Display')}</div>
                       <div style={{ fontWeight: 800 }}>{detailLaptop.specs.screen}</div>
                     </div>
                   </div>
@@ -360,31 +401,31 @@ export default function VenteLaptopsPage() {
                   <div style={{ padding: '8px 12px', background: 'var(--bg-card)', borderRadius: '10px', display: 'flex', alignItems: 'center', gap: '8px' }}>
                     <Shield size={15} color="#10B981" />
                     <div>
-                      <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)' }}>Garantie</div>
-                      <div style={{ fontWeight: 800 }}>{detailLaptop.warrantyMonths} Mois</div>
+                      <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)' }}>{tr('Garantie', 'الضمان', 'Warranty')}</div>
+                      <div style={{ fontWeight: 800 }}>{detailLaptop.warrantyMonths} {tr('Mois', 'شهراً', 'Months')}</div>
                     </div>
                   </div>
                 )}
               </div>
             </div>
 
-            {/* Actions Grid */}
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
               <button
                 className="btn btn-secondary"
                 style={{ justifyContent: 'center', height: '44px', borderRadius: '12px', fontWeight: 800 }}
-                onClick={() => {
+                onClick={(e) => {
                   addToCart({
                     id: detailLaptop.id,
-                    name: detailLaptop.name?.[lang as 'fr' | 'ar'] || detailLaptop.name?.fr || detailLaptop.name?.ar || '',
+                    name: getLaptopName(detailLaptop),
                     price: detailLaptop.price,
-                    image: detailLaptop.image,
+                    image: formatImageUrl(detailLaptop.image) || PRODUCT_PLACEHOLDER,
+                    maxStock: detailLaptop.stock,
                     specs: [detailLaptop.specs?.cpu, detailLaptop.specs?.ram].filter(Boolean).join(' | '),
                     type: 'laptop'
-                  });
+                  }, e);
                 }}
               >
-                <ShoppingCart size={16} /> {isAr ? 'إضافة للسلة' : 'Ajouter au Panier'}
+                <ShoppingCart size={16} /> {tr('Ajouter au Panier', 'إضافة للسلة', 'Add to Cart')}
               </button>
 
               <button
@@ -395,58 +436,64 @@ export default function VenteLaptopsPage() {
                   setDetailLaptop(null);
                 }}
               >
-                {isAr ? 'طلب الآن' : 'Commander Maintenant'}
+                {tr('Commander Maintenant', 'طلب الآن', 'Order Now')}
               </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* ORDER MODAL */}
+      {/* ORDER MODAL — protected against accidental backdrop click close */}
       {orderLaptop && (
-        <div className="modal-backdrop-web" onClick={closeOrderModal}>
+        <div className="modal-backdrop-web">
           <div className="modal-content-web" onClick={e => e.stopPropagation()}>
-            <button className="modal-close-btn" onClick={closeOrderModal}><X size={20} /></button>
+            <button className="modal-close-btn" onClick={closeOrderModal} aria-label={tr('Fermer', 'إغلاق', 'Close')}><X size={20} /></button>
 
             {orderSuccess ? (
               <div style={{ textAlign: 'center', padding: '30px 0' }}>
                 <CheckCircle size={56} color="#10b981" />
-                <h3 style={{ marginTop: '16px', fontSize: '1.3rem' }}>{isAr ? 'تم إرسال طلبك!' : 'Commande envoyée !'}</h3>
-                <p style={{ color: 'var(--text-secondary)', margin: '10px 0' }}>{isAr ? 'رقم الطلب:' : 'N° de commande :'} <strong>{orderSuccess}</strong></p>
-                <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem' }}>{isAr ? 'سيتم الاتصال بك قريباً' : 'Nous vous contacterons très bientôt'}</p>
+                <h3 style={{ marginTop: '16px', fontSize: '1.3rem' }}>{tr('Commande envoyée !', 'تم إرسال طلبك!', 'Order submitted!')}</h3>
+                <p style={{ color: 'var(--text-secondary)', margin: '10px 0' }}>{tr('N° de commande :', 'رقم الطلب:', 'Order ID:')} <strong>{orderSuccess}</strong></p>
+                <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem' }}>{tr('Nous vous contacterons très bientôt', 'سيتم الاتصال بك قريباً', 'We will contact you shortly')}</p>
                 <button className="btn btn-primary" style={{ marginTop: '20px' }} onClick={closeOrderModal}>
-                  {isAr ? 'إغلاق' : 'Fermer'}
+                  {tr('Fermer', 'إغلاق', 'Close')}
                 </button>
               </div>
             ) : (
               <>
-                <h3 style={{ marginBottom: '6px' }}>{isAr ? 'طلب شراء' : 'Commander'}</h3>
+                <h3 style={{ marginBottom: '6px' }}>{tr('Commander', 'طلب شراء', 'Place Order')}</h3>
                 <p style={{ color: 'var(--text-secondary)', marginBottom: '20px', fontSize: '0.9rem' }}>
-                  {orderLaptop.name.fr || orderLaptop.name.ar} — <strong>{orderLaptop.price?.toLocaleString()} DZD</strong>
+                  {getLaptopName(orderLaptop)} — <strong>{orderLaptop.price?.toLocaleString()} DZD</strong>
                 </p>
 
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
                   <div className="modal-field">
-                    <label><User size={14} /> {isAr ? 'الاسم الكامل *' : 'Nom complet *'}</label>
-                    <input type="text" value={orderForm.name} onChange={e => setOrderForm(p => ({ ...p, name: e.target.value }))} placeholder={isAr ? 'محمد أحمد' : 'Mohamed Ahmed'} />
+                    <label><User size={14} /> {tr('Nom complet *', 'الاسم الكامل *', 'Full name *')}</label>
+                    <input type="text" value={orderForm.name} onChange={e => setOrderForm(p => ({ ...p, name: e.target.value }))} placeholder={tr('Karim Benali', 'محمد أحمد', 'Karim Benali')} />
                   </div>
                   <div className="modal-field">
-                    <label><Phone size={14} /> {isAr ? 'رقم الهاتف *' : 'Téléphone *'}</label>
+                    <label><Phone size={14} /> {tr('Téléphone *', 'رقم الهاتف *', 'Phone number *')}</label>
                     <input type="tel" value={orderForm.phone} onChange={e => setOrderForm(p => ({ ...p, phone: e.target.value }))} placeholder="0550 00 00 00" />
                   </div>
                   <div className="modal-field">
-                    <label><MapPin size={14} /> {isAr ? 'العنوان' : 'Adresse'}</label>
-                    <input type="text" value={orderForm.address} onChange={e => setOrderForm(p => ({ ...p, address: e.target.value }))} placeholder={isAr ? 'المدينة، الولاية' : 'Ville, Wilaya'} />
+                    <label><MapPin size={14} /> {tr('Wilaya *', 'الولاية *', 'Wilaya *')}</label>
+                    <select value={orderForm.wilaya} onChange={e => setOrderForm(p => ({ ...p, wilaya: e.target.value }))}>
+                      {ALGERIA_WILAYAS.map(w => <option key={w} value={w}>{w}</option>)}
+                    </select>
                   </div>
                   <div className="modal-field">
-                    <label><MessageSquare size={14} /> {isAr ? 'ملاحظات' : 'Notes'}</label>
-                    <textarea value={orderForm.notes} onChange={e => setOrderForm(p => ({ ...p, notes: e.target.value }))} rows={2} placeholder={isAr ? 'ملاحظات إضافية...' : 'Remarques supplémentaires...'} />
+                    <label><MapPin size={14} /> {tr('Commune / Adresse', 'البلدية / العنوان', 'City / Address')}</label>
+                    <input type="text" value={orderForm.address} onChange={e => setOrderForm(p => ({ ...p, address: e.target.value }))} placeholder={tr('Commune, quartier...', 'البلدية، الحي...', 'City, street...')} />
+                  </div>
+                  <div className="modal-field">
+                    <label><MessageSquare size={14} /> {tr('Notes', 'ملاحظات', 'Notes')}</label>
+                    <textarea value={orderForm.notes} onChange={e => setOrderForm(p => ({ ...p, notes: e.target.value }))} rows={2} placeholder={tr('Remarques supplémentaires...', 'ملاحظات إضافية...', 'Additional notes...')} />
                   </div>
                 </div>
 
                 <div style={{ display: 'flex', gap: '10px', marginTop: '20px' }}>
                   <button className="btn btn-secondary" style={{ flex: 1 }} onClick={closeOrderModal}>
-                    {isAr ? 'إلغاء' : 'Annuler'}
+                    {tr('Annuler', 'إلغاء', 'Cancel')}
                   </button>
                   <button
                     className="btn btn-primary"
@@ -455,7 +502,7 @@ export default function VenteLaptopsPage() {
                     disabled={orderSubmitting || !orderForm.name.trim() || !orderForm.phone.trim()}
                   >
                     {orderSubmitting ? <Loader2 size={16} style={{ animation: 'spin 1s linear infinite' }} /> : <ShoppingCart size={16} />}
-                    {isAr ? 'تأكيد الطلب' : 'Confirmer'}
+                    {tr('Confirmer', 'تأكيد الطلب', 'Confirm')}
                   </button>
                 </div>
               </>
@@ -484,12 +531,12 @@ export default function VenteLaptopsPage() {
         }
         .modal-field { display: flex; flex-direction: column; gap: 5px; }
         .modal-field label { font-size: 0.82rem; font-weight: 600; color: var(--text-secondary); display: flex; align-items: center; gap: 6px; }
-        .modal-field input, .modal-field textarea {
+        .modal-field input, .modal-field select, .modal-field textarea {
           padding: 10px 14px; border-radius: 10px; font-size: 0.9rem;
           border: 1.5px solid var(--border-input, #cbd5e1); background: var(--bg-tertiary, #f8fafc); color: var(--text-primary);
           transition: border-color 0.2s;
         }
-        .modal-field input:focus, .modal-field textarea:focus { border-color: var(--bleu); outline: none; }
+        .modal-field input:focus, .modal-field select:focus, .modal-field textarea:focus { border-color: var(--bleu); outline: none; }
         @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
       `}</style>
     </div>

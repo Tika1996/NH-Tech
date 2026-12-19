@@ -7,16 +7,22 @@ import { useCart } from '../lib/CartContext';
 import { useLanguage } from '../lib/i18n';
 import { useToast } from '../lib/ToastContext';
 import { submitWebOrder } from '../lib/firebase';
+import { ALGERIA_WILAYAS } from '../lib/wilayas';
+
+const PRODUCT_PLACEHOLDER = './assets/placeholder-product.svg';
 
 export default function CartDrawer() {
   const { cart, removeFromCart, updateQuantity, clearCart, totalItemsCount, totalAmount, isCartOpen, closeCart } = useCart();
   const { lang } = useLanguage();
   const isAr = lang === 'ar';
+  const isEn = lang === 'en';
+  const tr = (fr: string, ar: string, en: string) => (isAr ? ar : isEn ? en : fr);
   const { showToast } = useToast();
 
   const [checkoutStep, setCheckoutStep] = useState(false);
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
+  const [customerWilaya, setCustomerWilaya] = useState('16 - Alger');
   const [customerAddress, setCustomerAddress] = useState('');
   const [notes, setNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -27,7 +33,7 @@ export default function CartDrawer() {
   const handleCheckoutSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!customerName.trim() || !customerPhone.trim()) {
-      showToast(isAr ? 'يرجى ملء الحقول الإجبارية (*)' : 'Veuillez remplir les champs obligatoires (*)', 'error');
+      showToast(tr('Veuillez remplir les champs obligatoires (*)', 'يرجى ملء الحقول الإجبارية (*)', 'Please fill in all required fields (*)'), 'error');
       return;
     }
 
@@ -42,20 +48,24 @@ export default function CartDrawer() {
         image: item.image,
       }));
 
+      const fullAddress = customerAddress.trim()
+        ? `${customerWilaya} - ${customerAddress.trim()}`
+        : customerWilaya;
+
       const orderId = await submitWebOrder({
         items: orderItems,
         customerName: customerName.trim(),
         customerPhone: customerPhone.trim(),
-        customerAddress: customerAddress.trim() || 'Alger',
+        customerAddress: fullAddress,
         notes: notes.trim() || undefined,
       });
 
       setSuccessOrderId(orderId);
       clearCart();
-      showToast(isAr ? 'تم إرسال طلبيتك بنجاح!' : 'Votre commande a été transmise avec succès !', 'success');
+      showToast(tr('Votre commande a été transmise avec succès !', 'تم إرسال طلبيتك بنجاح!', 'Your order has been submitted successfully!'), 'success');
     } catch (err: any) {
       console.error('Checkout submit error:', err);
-      const msg = err?.message || (isAr ? 'حدث خطأ أثناء تأكيد الطلب' : 'Erreur lors de la validation de la commande');
+      const msg = err?.message || tr('Erreur lors de la validation de la commande', 'حدث خطأ أثناء تأكيد الطلب', 'Error submitting your order');
       showToast(msg, 'error');
     } finally {
       setSubmitting(false);
@@ -74,7 +84,7 @@ export default function CartDrawer() {
   return (
     <div
       className="modal-overlay animate-fade-in"
-      onClick={handleClose}
+      onClick={() => { if (!checkoutStep) handleClose(); }}
       style={{
         position: 'fixed',
         inset: 0,
@@ -155,17 +165,18 @@ export default function CartDrawer() {
 
             <div>
               <h3 style={{ fontSize: '1.15rem', margin: 0, fontWeight: 900, color: 'var(--text-primary)' }}>
-                {isAr ? 'سلة التسوق' : 'Mon Panier'}
+                {tr('Mon Panier', 'سلة التسوق', 'My Cart')}
               </h3>
               <span style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', fontWeight: 600 }}>
                 {totalItemsCount > 0
-                  ? (isAr ? `${totalItemsCount} منتج في السلة` : `${totalItemsCount} article(s) sélectionné(s)`)
-                  : (isAr ? 'السلة فارغة' : 'Panier actuellement vide')}
+                  ? tr(`${totalItemsCount} article(s) sélectionné(s)`, `${totalItemsCount} منتج في السلة`, `${totalItemsCount} item(s) selected`)
+                  : tr('Panier actuellement vide', 'السلة فارغة', 'Cart is currently empty')}
               </span>
             </div>
           </div>
 
           <button
+            type="button"
             onClick={handleClose}
             style={{
               background: 'var(--bg-tertiary, #f1f5f9)',
@@ -177,10 +188,9 @@ export default function CartDrawer() {
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              cursor: 'pointer',
-              transition: 'all 0.2s ease'
+              cursor: 'pointer'
             }}
-            title={isAr ? 'إغلاق' : 'Fermer'}
+            aria-label={tr('Fermer', 'إغلاق', 'Close')}
           >
             <X size={18} />
           </button>
@@ -193,8 +203,12 @@ export default function CartDrawer() {
               <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                 <Truck size={14} color="#0057FF" />
                 {progressPercent >= 100
-                  ? (isAr ? '🎉 مبروك! استمتع بالتوصيل المجاني السريع' : '🎉 Félicitations ! Livraison offerte')
-                  : (isAr ? `أضف ${(freeDeliveryThreshold - totalAmount).toLocaleString()} DZD للحصول على توصيل مجاني` : `Plus que ${(freeDeliveryThreshold - totalAmount).toLocaleString()} DZD pour la livraison gratuite !`)}
+                  ? tr('Félicitations ! Livraison offerte', 'مبروك! توصيل مجاني متاح', 'Free delivery unlocked!')
+                  : tr(
+                      `Plus que ${(freeDeliveryThreshold - totalAmount).toLocaleString()} DZD pour la livraison offerte`,
+                      `أضف ${(freeDeliveryThreshold - totalAmount).toLocaleString()} DZD للحصول على توصيل مجاني`,
+                      `Add ${(freeDeliveryThreshold - totalAmount).toLocaleString()} DZD more for free delivery`
+                    )}
               </span>
               <span>{Math.round(progressPercent)}%</span>
             </div>
@@ -207,7 +221,6 @@ export default function CartDrawer() {
         {/* Drawer Scrollable Content */}
         <div style={{ flex: 1, overflowY: 'auto', padding: '20px 24px' }}>
           {successOrderId ? (
-            /* SUCCESS VIEW */
             <div style={{ textAlign: 'center', padding: '40px 10px' }}>
               <div
                 style={{
@@ -226,12 +239,14 @@ export default function CartDrawer() {
                 <CheckCircle2 size={44} />
               </div>
               <h3 style={{ fontSize: '1.45rem', fontWeight: 900, marginBottom: '10px', color: 'var(--text-primary)' }}>
-                {isAr ? 'شكراً لطلبك!' : 'Commande Confirmée !'}
+                {tr('Commande Confirmée !', 'شكراً لطلبك!', 'Order Confirmed!')}
               </h3>
               <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', marginBottom: '24px', lineHeight: 1.5 }}>
-                {isAr
-                  ? 'سيتصل بك فريقنا هاتفياً في أقرب وقت لتأكيد تفاصيل الشحن والتوصيل.'
-                  : 'Notre équipe vous contactera par téléphone dans les plus brefs délais pour valider l\'expédition.'}
+                {tr(
+                  'Notre équipe vous contactera par téléphone dans les plus brefs délais pour valider l\'expédition.',
+                  'سيتصل بك فريقنا هاتفياً في أقرب وقت لتأكيد تفاصيل الشحن والتوصيل.',
+                  'Our team will contact you by phone shortly to confirm shipping details.'
+                )}
               </p>
               <div
                 style={{
@@ -249,18 +264,17 @@ export default function CartDrawer() {
                 }}
               >
                 <Sparkles size={16} />
-                <span>{isAr ? 'N° الطلب:' : 'N° Commande :'} {successOrderId}</span>
+                <span>{tr('N° Commande :', 'رقم الطلب:', 'Order ID:')} {successOrderId}</span>
               </div>
               <button
                 className="btn btn-primary"
                 onClick={handleClose}
                 style={{ width: '100%', justifyContent: 'center', height: '48px', borderRadius: '14px', fontWeight: 800 }}
               >
-                {isAr ? 'العودة للمتجر' : 'Continuer mes achats'}
+                {tr('Continuer mes achats', 'العودة للمتجر', 'Continue shopping')}
               </button>
             </div>
           ) : checkoutStep ? (
-            /* CHECKOUT FORM */
             <form onSubmit={handleCheckoutSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
               <button
                 type="button"
@@ -280,29 +294,29 @@ export default function CartDrawer() {
                 }}
               >
                 {isAr ? <ChevronRight size={16} /> : <ChevronLeft size={16} />}
-                <span>{isAr ? 'الرجوع إلى السلة' : 'Retour au panier'}</span>
+                <span>{tr('Retour au panier', 'الرجوع إلى السلة', 'Back to cart')}</span>
               </button>
 
               <div>
                 <h4 style={{ fontSize: '1.15rem', fontWeight: 900, margin: '4px 0 4px', color: 'var(--text-primary)' }}>
-                  {isAr ? 'معلومات التوصيل والطلب' : 'Coordonnées de Livraison'}
+                  {tr('Coordonnées de Livraison', 'معلومات التوصيل والطلب', 'Delivery Details')}
                 </h4>
                 <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', margin: 0 }}>
-                  {isAr ? 'الدفع يكون عند الاستلام والتسليم إلى باب المنزل' : 'Paiement à la livraison. Livraison dans les 58 wilayas.'}
+                  {tr('Paiement à la livraison. Livraison dans les 58 wilayas.', 'الدفع عند الاستلام. التوصيل متوفر إلى 58 ولاية.', 'Cash on delivery across all 58 wilayas.')}
                 </p>
               </div>
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', marginTop: '6px' }}>
                 <div>
                   <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.82rem', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '6px' }}>
-                    <User size={14} color="#0057FF" /> {isAr ? 'الاسم الكامل *' : 'Nom complet *'}
+                    <User size={14} color="#0057FF" /> {tr('Nom complet *', 'الاسم الكامل *', 'Full name *')}
                   </label>
                   <input
                     type="text"
                     required
                     value={customerName}
                     onChange={(e) => setCustomerName(e.target.value)}
-                    placeholder={isAr ? 'مثال: محمد علي' : 'Ex : Mohamed Ali'}
+                    placeholder={tr('Ex : Karim Benali', 'مثال: محمد علي', 'e.g. Karim Benali')}
                     style={{
                       width: '100%',
                       padding: '12px 14px',
@@ -318,14 +332,14 @@ export default function CartDrawer() {
 
                 <div>
                   <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.82rem', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '6px' }}>
-                    <Phone size={14} color="#0057FF" /> {isAr ? 'رقم الهاتف *' : 'Téléphone *'}
+                    <Phone size={14} color="#0057FF" /> {tr('Téléphone *', 'رقم الهاتف *', 'Phone *')}
                   </label>
                   <input
                     type="tel"
                     required
                     value={customerPhone}
                     onChange={(e) => setCustomerPhone(e.target.value)}
-                    placeholder="Ex : 0550 12 34 56"
+                    placeholder="0550 12 34 56"
                     style={{
                       width: '100%',
                       padding: '12px 14px',
@@ -341,13 +355,35 @@ export default function CartDrawer() {
 
                 <div>
                   <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.82rem', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '6px' }}>
-                    <MapPin size={14} color="#0057FF" /> {isAr ? 'العنوان والولاية *' : 'Adresse & Wilaya *'}
+                    <MapPin size={14} color="#0057FF" /> {tr('Wilaya *', 'الولاية *', 'Wilaya *')}
+                  </label>
+                  <select
+                    value={customerWilaya}
+                    onChange={(e) => setCustomerWilaya(e.target.value)}
+                    style={{
+                      width: '100%',
+                      padding: '12px 14px',
+                      borderRadius: '12px',
+                      border: '1.5px solid var(--border-color, #e2e8f0)',
+                      background: 'var(--bg-tertiary, #f8fafc)',
+                      color: 'var(--text-primary)',
+                      fontSize: '0.9rem',
+                      outline: 'none'
+                    }}
+                  >
+                    {ALGERIA_WILAYAS.map(w => <option key={w} value={w}>{w}</option>)}
+                  </select>
+                </div>
+
+                <div>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.82rem', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '6px' }}>
+                    <MapPin size={14} color="#0057FF" /> {tr('Commune / Adresse', 'البلدية / العنوان', 'City / Address')}
                   </label>
                   <input
                     type="text"
                     value={customerAddress}
                     onChange={(e) => setCustomerAddress(e.target.value)}
-                    placeholder={isAr ? 'البلدية، الولاية' : 'Ex : Commune, Wilaya'}
+                    placeholder={tr('Ex : Commune, quartier...', 'البلدية، الحي...', 'City, street...')}
                     style={{
                       width: '100%',
                       padding: '12px 14px',
@@ -363,13 +399,13 @@ export default function CartDrawer() {
 
                 <div>
                   <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.82rem', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '6px' }}>
-                    <FileText size={14} color="#0057FF" /> {isAr ? 'ملاحظات (اختياري)' : 'Remarques (Optionnel)'}
+                    <FileText size={14} color="#0057FF" /> {tr('Remarques (Optionnel)', 'ملاحظات (اختياري)', 'Notes (Optional)')}
                   </label>
                   <textarea
                     rows={2}
                     value={notes}
                     onChange={(e) => setNotes(e.target.value)}
-                    placeholder={isAr ? 'أوقات التوصيل المفضلة...' : 'Instructions spécifiques pour le livreur...'}
+                    placeholder={tr('Instructions spécifiques pour le livreur...', 'أوقات التوصيل المفضلة...', 'Delivery instructions...')}
                     style={{
                       width: '100%',
                       padding: '12px 14px',
@@ -385,14 +421,13 @@ export default function CartDrawer() {
                 </div>
               </div>
 
-              {/* Order Summary Mini Box */}
               <div style={{ padding: '14px', borderRadius: '14px', background: 'var(--bg-tertiary, #f8fafc)', border: '1px solid var(--border-color, #e2e8f0)', marginTop: '8px' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem', marginBottom: '4px', color: 'var(--text-secondary)' }}>
-                  <span>{isAr ? 'عدد المنتجات:' : 'Total articles :'}</span>
+                  <span>{tr('Total articles :', 'عدد المنتجات:', 'Total items:')}</span>
                   <span style={{ fontWeight: 700, color: 'var(--text-primary)' }}>{totalItemsCount}</span>
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '1rem', fontWeight: 900 }}>
-                  <span>{isAr ? 'المجموع المستحق:' : 'Total à payer :'}</span>
+                  <span>{tr('Total à payer :', 'المجموع المستحق:', 'Total due:')}</span>
                   <span style={{ color: '#0057FF' }}>{totalAmount.toLocaleString()} DZD</span>
                 </div>
               </div>
@@ -415,11 +450,10 @@ export default function CartDrawer() {
                 }}
               >
                 {submitting ? <Loader2 size={18} style={{ animation: 'spin 1s linear infinite' }} /> : <CheckCircle2 size={18} />}
-                <span>{isAr ? 'تأكيد وإرسال الطلب' : 'Confirmer la Commande'}</span>
+                <span>{tr('Confirmer la Commande', 'تأكيد وإرسال الطلب', 'Confirm Order')}</span>
               </button>
             </form>
           ) : cart.length === 0 ? (
-            /* EMPTY CART */
             <div style={{ textAlign: 'center', padding: '60px 10px' }}>
               <div
                 style={{
@@ -438,21 +472,20 @@ export default function CartDrawer() {
                 <ShoppingBag size={34} />
               </div>
               <h4 style={{ fontSize: '1.2rem', fontWeight: 900, marginBottom: '8px', color: 'var(--text-primary)' }}>
-                {isAr ? 'سلتك فارغة حالياً' : 'Votre panier est vide'}
+                {tr('Votre panier est vide', 'سلتك فارغة حالياً', 'Your cart is empty')}
               </h4>
               <p style={{ color: 'var(--text-secondary)', fontSize: '0.88rem', marginBottom: '24px', maxWidth: '280px', margin: '0 auto 24px', lineHeight: 1.5 }}>
-                {isAr ? 'تصفح منتجاتنا ولابتوباتنا وأضف ما يناسبك إلى السلة' : 'Découvrez nos laptops et pièces détachées pour ajouter des articles.'}
+                {tr('Découvrez nos laptops et pièces détachées pour ajouter des articles.', 'تصفح منتجاتنا ولابتوباتنا وأضف ما يناسبك إلى السلة.', 'Browse our laptops and parts to add items.')}
               </p>
               <button
                 className="btn btn-secondary"
                 onClick={handleClose}
                 style={{ borderRadius: '12px', fontWeight: 700, padding: '10px 24px' }}
               >
-                {isAr ? 'تصفح الكتالوج' : 'Découvrir le catalogue'}
+                {tr('Découvrir le catalogue', 'تصفح الكتالوج', 'Browse catalog')}
               </button>
             </div>
           ) : (
-            /* CART ITEM LIST */
             <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
               {cart.map((item) => (
                 <div
@@ -465,19 +498,19 @@ export default function CartDrawer() {
                     background: 'var(--bg-secondary, #ffffff)',
                     border: '1px solid var(--border-color, #e2e8f0)',
                     alignItems: 'center',
-                    boxShadow: '0 4px 16px rgba(0,0,0,0.03)',
-                    transition: 'all 0.2s ease'
+                    boxShadow: '0 4px 16px rgba(0,0,0,0.03)'
                   }}
                 >
                   <img
-                    src={item.image || 'https://images.unsplash.com/photo-1603302576837-37561b2e2302?w=300'}
+                    src={item.image || PRODUCT_PLACEHOLDER}
                     alt={item.name}
+                    onError={(e) => { e.currentTarget.src = PRODUCT_PLACEHOLDER; }}
                     style={{ width: '68px', height: '68px', borderRadius: '12px', objectFit: 'contain', background: 'var(--bg-tertiary, #f8fafc)', padding: '4px' }}
                   />
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '2px' }}>
                       <span style={{ fontSize: '0.68rem', fontWeight: 800, padding: '2px 7px', borderRadius: '6px', background: item.type === 'laptop' ? 'rgba(0, 87, 255, 0.1)' : 'rgba(16, 185, 129, 0.1)', color: item.type === 'laptop' ? '#0057FF' : '#10B981' }}>
-                        {item.type === 'laptop' ? (isAr ? 'حاسوب' : 'Laptop') : (isAr ? 'قطعة' : 'Pièce')}
+                        {item.type === 'laptop' ? tr('Laptop', 'حاسوب', 'Laptop') : tr('Pièce', 'قطعة', 'Part')}
                       </span>
                     </div>
                     <h5 style={{ fontSize: '0.92rem', fontWeight: 800, margin: '0 0 2px 0', color: 'var(--text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
@@ -489,9 +522,9 @@ export default function CartDrawer() {
                     </div>
                   </div>
 
-                  {/* Quantity Stepper Controls */}
                   <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '10px' }}>
                     <button
+                      type="button"
                       onClick={() => removeFromCart(item.id)}
                       style={{
                         background: 'rgba(239, 68, 68, 0.08)',
@@ -499,24 +532,28 @@ export default function CartDrawer() {
                         color: '#EF4444',
                         cursor: 'pointer',
                         padding: '6px',
-                        borderRadius: '8px',
-                        transition: 'all 0.2s ease'
+                        borderRadius: '8px'
                       }}
-                      title={isAr ? 'حذف' : 'Supprimer'}
+                      title={tr('Supprimer', 'حذف', 'Remove')}
+                      aria-label={tr('Supprimer', 'حذف', 'Remove')}
                     >
                       <Trash2 size={15} />
                     </button>
 
                     <div style={{ display: 'flex', alignItems: 'center', gap: '4px', background: 'var(--bg-tertiary, #f8fafc)', borderRadius: '10px', padding: '3px 6px', border: '1px solid var(--border-color, #e2e8f0)' }}>
                       <button
+                        type="button"
                         onClick={() => updateQuantity(item.id, -1)}
+                        aria-label={tr('Diminuer la quantité', 'إنقاص الكمية', 'Decrease quantity')}
                         style={{ background: 'none', border: 'none', color: 'var(--text-primary)', cursor: 'pointer', display: 'flex', alignItems: 'center', padding: '2px' }}
                       >
                         <Minus size={12} />
                       </button>
                       <span style={{ fontSize: '0.85rem', fontWeight: 800, minWidth: '18px', textAlign: 'center', color: 'var(--text-primary)' }}>{item.quantity}</span>
                       <button
+                        type="button"
                         onClick={() => updateQuantity(item.id, 1)}
+                        aria-label={tr('Augmenter la quantité', 'زيادة الكمية', 'Increase quantity')}
                         style={{ background: 'none', border: 'none', color: 'var(--text-primary)', cursor: 'pointer', display: 'flex', alignItems: 'center', padding: '2px' }}
                       >
                         <Plus size={12} />
@@ -528,11 +565,12 @@ export default function CartDrawer() {
 
               <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '6px' }}>
                 <button
+                  type="button"
                   onClick={clearCart}
                   style={{ background: 'none', border: 'none', color: 'var(--text-secondary)', fontSize: '0.8rem', fontWeight: 600, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px' }}
                 >
                   <Trash2 size={13} />
-                  <span>{isAr ? 'تفريغ السلة بالكامل' : 'Vider le panier'}</span>
+                  <span>{tr('Vider le panier', 'تفريغ السلة بالكامل', 'Clear cart')}</span>
                 </button>
               </div>
             </div>
@@ -553,16 +591,16 @@ export default function CartDrawer() {
           >
             <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
-                <span>{isAr ? 'المجموع الفرعي:' : 'Sous-total :'}</span>
+                <span>{tr('Sous-total :', 'المجموع الفرعي:', 'Subtotal:')}</span>
                 <span style={{ fontWeight: 700, color: 'var(--text-primary)' }}>{totalAmount.toLocaleString()} DZD</span>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
-                <span>{isAr ? 'التوصيل:' : 'Livraison :'}</span>
-                <span style={{ fontWeight: 700, color: '#10B981' }}>{progressPercent >= 100 ? (isAr ? 'مجاني' : 'Offerte') : (isAr ? 'عند الاستلام' : 'À la livraison')}</span>
+                <span>{tr('Livraison :', 'التوصيل:', 'Delivery:')}</span>
+                <span style={{ fontWeight: 700, color: '#10B981' }}>{progressPercent >= 100 ? tr('Offerte', 'مجاني', 'Free') : tr('À la livraison', 'عند الاستلام', 'Cash on delivery')}</span>
               </div>
               <div style={{ height: '1px', background: 'var(--border-color, #e2e8f0)', margin: '4px 0' }} />
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <span style={{ fontSize: '1.05rem', fontWeight: 900, color: 'var(--text-primary)' }}>{isAr ? 'المجموع النهائي:' : 'Total général :'}</span>
+                <span style={{ fontSize: '1.05rem', fontWeight: 900, color: 'var(--text-primary)' }}>{tr('Total général :', 'المجموع النهائي:', 'Total:')}</span>
                 <span style={{ fontSize: '1.4rem', fontWeight: 900, color: '#0057FF' }}>{totalAmount.toLocaleString()} DZD</span>
               </div>
             </div>
@@ -583,13 +621,13 @@ export default function CartDrawer() {
                 cursor: 'pointer'
               }}
             >
-              <span>{isAr ? 'متابعة وتأكيد الطلب' : 'Passer la commande'}</span>
+              <span>{tr('Passer la commande', 'متابعة وتأكيد الطلب', 'Proceed to checkout')}</span>
               {isAr ? <ChevronLeft size={18} /> : <ArrowRight size={18} />}
             </button>
 
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', fontSize: '0.75rem', color: 'var(--text-secondary)', fontWeight: 600 }}>
               <ShieldCheck size={14} color="#10B981" />
-              <span>{isAr ? 'دفع آمن 100% عند الاستلام' : 'Paiement à la livraison 100% sécurisé'}</span>
+              <span>{tr('Paiement à la livraison 100% sécurisé', 'دفع آمن 100% عند الاستلام', '100% secure cash on delivery')}</span>
             </div>
           </div>
         )}
