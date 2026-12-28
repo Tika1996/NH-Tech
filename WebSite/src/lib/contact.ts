@@ -58,6 +58,7 @@ export const CONTACT_INFO = {
   socials: {
     instagram: 'https://www.instagram.com/nh.tech_technologie/',
     facebook: 'https://www.facebook.com/profile.php?id=100089065947300',
+    tiktok: 'https://www.tiktok.com/@nhtech1',
   },
   hours: {
     fr: 'Samedi – Jeudi : 9h00 – 19h00 (Vendredi : Fermé)',

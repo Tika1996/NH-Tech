@@ -166,12 +166,15 @@ export default function ContactPage() {
                 <span style={{ fontSize: '0.88rem', fontWeight: 700 }}>
                   {tr('Suivez NH TECH', 'تابع NH TECH', 'Follow NH TECH')}
                 </span>
-                <div style={{ display: 'flex', gap: '8px' }}>
+                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                   <a href={CONTACT_INFO.socials.instagram} target="_blank" rel="noopener noreferrer" className="btn btn-sm" style={{ background: 'linear-gradient(135deg, #F58529 0%, #DD2A7B 55%, #8134AF 100%)', color: '#FFFFFF' }}>
                     Instagram
                   </a>
                   <a href={CONTACT_INFO.socials.facebook} target="_blank" rel="noopener noreferrer" className="btn btn-sm" style={{ background: '#1877F2', color: '#FFFFFF' }}>
                     Facebook
+                  </a>
+                  <a href={CONTACT_INFO.socials.tiktok} target="_blank" rel="noopener noreferrer" className="btn btn-sm" style={{ background: '#0B0C10', color: '#FFFFFF', border: '1px solid rgba(0, 240, 255, 0.35)' }}>
+                    TikTok
                   </a>
                 </div>
               </div>
